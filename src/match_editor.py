@@ -1,4 +1,4 @@
-﻿import os
+import os
 import re
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -1225,9 +1225,6 @@ class MatchEditorWindow(tk.Toplevel):
             tree.column(c, width=w, anchor='center')
         tree.tag_configure('odd', background='#f5f5f5')
         tree.tag_configure('even', background='#ffffff')
-        tree.tag_configure('lead_err', foreground='#cc0000')
-        tree.tag_configure('lead_bad', foreground='#cc0000')
-
         vsb = ttk.Scrollbar(result_frame, orient='vertical', command=tree.yview)
         tree.configure(yscrollcommand=vsb.set)
         tree.pack(side='left', fill='both', expand=True)
@@ -1567,8 +1564,6 @@ class MatchEditorWindow(tk.Toplevel):
             tree.column(c, width=w, anchor=a)
         tree.tag_configure('odd', background='#f5f5f5')
         tree.tag_configure('even', background='#ffffff')
-        tree.tag_configure('lead_err', foreground='#cc0000')
-        tree.tag_configure('lead_bad', foreground='#cc0000')
         tree.pack(side='left', fill='both', expand=True)
 
         scroll = ttk.Scrollbar(tree_frame, orient='vertical', command=tree.yview)
