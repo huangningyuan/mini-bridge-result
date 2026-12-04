@@ -10,7 +10,7 @@ DIRS = ['N', 'E', 'S', 'W']
 
 BOARD_FONT_SIZE = 24
 GRADE_FONT_SIZE = 16
-BOARD_COL_WIDTHS = {'A': 10.25, 'B': 13.0, 'C': 14.625, 'D': 10.625, 'E': 9.0, 'F': 14.375, 'G': 10.25, 'H': 9.0}
+BOARD_COL_WIDTHS = {'A': 10.25, 'B': 13.0, 'C': 14.625, 'D': 10.625, 'E': 9.0, 'F': 14.375, 'G': 10.25, 'H': 9.0, 'I': 10.5}
 GRADE_COL_WIDTHS = {'A': 7.0, 'B': 9.625, 'C': 10.5, 'D': 9.625, 'E': 10.5, 'F': 9.625, 'G': 10.5, 'H': 9.625, 'I': 10.5, 'J': 11.5, 'K': 11.75, 'L': 15.375, 'M': 13.0, 'N': 10.125, 'O': 13.0, 'P': 12.5, 'Q': 12.5, 'R': 14.0, 'S': 9.625, 'T': 10.5}
 PARTNER = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}
 
@@ -270,7 +270,6 @@ def load_match_data(project_dir, match_number):
         col_std_score = col_map.get('标准分', 3)
         col_contract = col_std_score + 3 if col_std_score else 6
         col_lead = col_map.get('首引', 7)
-        col_lead_ok = col_lead + 1 if col_lead else None
 
         std_raw = str(ws2.cell(header_row2, col_contract).value or '').strip()
         try:
@@ -327,15 +326,15 @@ def load_match_data(project_dir, match_number):
                 if theme is not None:
                     is_red = False
 
-            raw_lok = ws2.cell(r, col_lead_ok).value if col_lead_ok else None
             lead_ok = None
-            if raw_lok is not None and raw_lok != '':
-                if isinstance(raw_lok, (int, float)):
-                    lead_ok = 'ok' if raw_lok == 1 else ('err' if raw_lok == 0 else None)
-                elif isinstance(raw_lok, str):
-                    s = raw_lok.strip()
-                    lead_ok = {'正确': 'ok', '错误': 'err', '手外': 'bad_hand',
-                               'ok': 'ok', 'err': 'err', 'bad_hand': 'bad_hand'}.get(s, None)
+            col_i = col_lead + 2 if col_lead else 9
+            raw_i = ws2.cell(r, col_i).value
+            if raw_i is not None and str(raw_i).strip() != '':
+                s = str(raw_i).strip()
+                lead_ok = {'正确': 'ok', '错误': 'err', '手外': 'bad_hand',
+                           'ok': 'ok', 'err': 'err', 'bad_hand': 'bad_hand'}.get(s, None)
+            elif is_red:
+                lead_ok = 'bad_hand'
 
             row_data = {
                 'table_num': tn,
@@ -2100,7 +2099,8 @@ class MatchEditorWindow(tk.Toplevel):
             ws.cell(1, 5, 'IMP')
             ws.cell(1, 6, '定约')
             ws.cell(1, 7, '首引')
-            ws.cell(1, 8, '首引检查')
+            ws.cell(1, 8, '定约正确')
+            ws.cell(1, 9, '首引检查')
             board_info = boards_data.get(bn, {})
             std_score = board_info.get('std_score')
             std_contract_raw = board_info.get('std_contract_raw', '') or ''
@@ -2140,12 +2140,16 @@ class MatchEditorWindow(tk.Toplevel):
                 if lok_val in ('err', 'bad_hand') and lead_val:
                     ws.cell(tn + 1, 7).font = Font(size=BOARD_FONT_SIZE, color='FFFF0000')
 
+                cc = row_data.get('contract_correct')
+                if cc is not None:
+                    ws.cell(tn + 1, 8, 1 if cc in ('正确', True, 1) else 0)
+
                 if lok_val:
-                    ws.cell(tn + 1, 8, lok_write_map.get(lok_val, ''))
+                    ws.cell(tn + 1, 9, lok_write_map.get(lok_val, ''))
 
             for letter, width in BOARD_COL_WIDTHS.items():
                 ws.column_dimensions[letter].width = width
-            for row in ws.iter_rows(min_row=1, max_row=ws.max_row, max_col=8):
+            for row in ws.iter_rows(min_row=1, max_row=ws.max_row, max_col=9):
                 for cell in row:
                     if cell.font.size != BOARD_FONT_SIZE:
                         cell.font = Font(size=BOARD_FONT_SIZE, name=cell.font.name or '等线', bold=cell.font.bold)
