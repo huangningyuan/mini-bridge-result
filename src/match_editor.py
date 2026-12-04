@@ -1,0 +1,1960 @@
+﻿import os
+import re
+import tkinter as tk
+from tkinter import ttk, messagebox
+from openpyxl import load_workbook, Workbook
+from openpyxl.styles import Font
+
+DIRS = ['N', 'E', 'S', 'W']
+PARTNER = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}
+
+from .contract import calc_score, calc_imp, score_to_trick_diff, format_result_string
+from .project import get_match_path, load_project_config
+from .pbn_reader import lead_seat
+from .vp import calc_vp, guess_settle_boards
+
+
+def _parse_contract_part(s):
+    """Parse only declarer+level+suit, ignore result suffix. Returns tuple or None."""
+    m = re.match(r'^([NESW])([1-7])(C|D|H|S|NT)', s.strip().upper())
+    if m:
+        return m.group(1), int(m.group(2)), m.group(3)
+    return None
+
+
+def _has_result_suffix(s):
+    return bool(re.search(r'[-+=]\d*$', s.strip().upper()))
+
+
+def _parse_full_contract(s):
+    """Parse full contract with result → (declarer, level, suit, trick_diff) or None."""
+    s = s.strip().upper()
+    m = re.match(r'^([NESW])([1-7])(C|D|H|S|NT)([-+=])(\d*)$', s)
+    if not m:
+        return None
+    decl, level, suit, sign, tricks = m.groups()
+    tricks = int(tricks) if tricks else 0
+    if sign == '+':
+        td = tricks
+    elif sign == '=':
+        td = 0
+    else:
+        td = -tricks
+    return decl, int(level), suit, td
+
+
+def parse_result_string(s):
+    if not s:
+        return None
+    s = s.strip().upper()
+    m = re.match(r'^([NESW])([1-7])([CDHNS]T?)([-+=])(\d*)$', s)
+    if not m:
+        return None
+    declarer, level, suit, sign, tricks = m.groups()
+    tricks = int(tricks) if tricks else 0
+    if suit == 'T':
+        suit = 'NT'
+    return {
+        'declarer': declarer,
+        'level': int(level),
+        'suit': suit,
+        'sign': sign,
+        'tricks': tricks,
+        'pure_contract': declarer + level + suit,
+    }
+
+
+def declarer_by_board(board_num):
+    return DIRS[(board_num - 1) % 4]
+
+
+def lead_seat(declarer):
+    return DIRS[(DIRS.index(declarer) + 1) % 4]
+
+
+def load_match_data(project_dir, match_number):
+    match_path = get_match_path(project_dir, match_number)
+    if not os.path.exists(match_path):
+        return None
+
+    wb = load_workbook(match_path, data_only=True)
+    data = {
+        'number': match_number,
+        'path': match_path,
+        'tables': [],
+        'boards': {},
+        'penalties': [],
+        'personal_stats': [],
+    }
+
+    ws = wb['成绩']
+    header_row = None
+    for r in range(1, min(ws.max_row + 1, 10)):
+        if str(ws.cell(r, 1).value).strip() == '桌号':
+            header_row = r
+            break
+
+    if header_row:
+        for r in range(header_row + 1, ws.max_row + 1):
+            a_val = ws.cell(r, 1).value
+            if isinstance(a_val, int):
+                north = ws.cell(r, 2).value or ''
+                south = ws.cell(r, 4).value or ''
+                east = ws.cell(r, 6).value or ''
+                west = ws.cell(r, 8).value or ''
+                if not any([north, south, east, west]):
+                    continue
+                try:
+                    orig_ns_imp = int(ws.cell(r, 10).value or 0)
+                except (ValueError, TypeError):
+                    orig_ns_imp = 0
+                try:
+                    orig_ew_imp = int(ws.cell(r, 11).value or 0)
+                except (ValueError, TypeError):
+                    orig_ew_imp = 0
+                try:
+                    orig_ns_vp = float(ws.cell(r, 14).value or 0)
+                except (ValueError, TypeError):
+                    orig_ns_vp = 10.0
+                try:
+                    orig_ew_vp = float(ws.cell(r, 15).value or 0)
+                except (ValueError, TypeError):
+                    orig_ew_vp = 10.0
+
+                settle_boards_raw = ws.cell(r, 17).value
+                if settle_boards_raw and isinstance(settle_boards_raw, (int, float)):
+                    settle_boards = int(settle_boards_raw)
+                else:
+                    settle_boards = guess_settle_boards(orig_ns_imp, orig_ew_imp, orig_ns_vp, orig_ew_vp)
+
+                table = {
+                    'table_num': a_val,
+                    'north': north,
+                    'south': south,
+                    'east': east,
+                    'west': west,
+                    'ns_adj': ws.cell(r, 12).value or 0,
+                    'ew_adj': ws.cell(r, 13).value or 0,
+                    'completed': ws.cell(r, 16).value or 0,
+                    'settle_boards': settle_boards,
+                }
+                data['tables'].append(table)
+            elif isinstance(a_val, str) and a_val.strip():
+                data['penalties'].append(a_val.strip())
+
+    pstats_header = None
+    for r in range(header_row + 1 if header_row else 1, ws.max_row + 1):
+        if ws.cell(r, 2).value == '牌手':
+            pstats_header = r
+            break
+
+    if pstats_header and header_row:
+        hdr_c = str(ws.cell(pstats_header, 3).value or '').strip()
+        hdr_d = str(ws.cell(pstats_header, 4).value or '').strip()
+        hdr_e = str(ws.cell(pstats_header, 5).value or '').strip()
+        hdr_f = str(ws.cell(pstats_header, 6).value or '').strip()
+
+        has_new_cols = hdr_c in ('做庄数', '庄家数') or hdr_d in ('定约正确数', '正确数')
+
+        col_declarer = 3 if has_new_cols else None
+        col_ok_count = 4 if has_new_cols else None
+        col_rate = 5 if has_new_cols else 3
+        col_lead = 6 if has_new_cols else 4
+
+        group_size = 0
+        for r in range(header_row + 1, ws.max_row + 1):
+            if isinstance(ws.cell(r, 1).value, int):
+                group_size += 1
+            else:
+                break
+        tables_count = len(data['tables'])
+        for p_idx, pos in enumerate(['N', 'S', 'E', 'W']):
+            tn = 1
+            start = pstats_header + 1 + p_idx * group_size
+            for row_offset in range(group_size):
+                r = start + row_offset
+                name_val = ws.cell(r, 2).value
+                if not isinstance(name_val, str) or not name_val.strip():
+                    continue
+                if tn > tables_count:
+                    break
+                declarer_count = None
+                contract_ok_count = None
+                correct_rate = None
+                lead_errors = 0
+
+                if has_new_cols:
+                    try:
+                        declarer_count = int(ws.cell(r, col_declarer).value or 0)
+                    except (ValueError, TypeError):
+                        declarer_count = 0
+                    try:
+                        contract_ok_count = int(ws.cell(r, col_ok_count).value or 0)
+                    except (ValueError, TypeError):
+                        contract_ok_count = 0
+                    try:
+                        raw_rate = ws.cell(r, col_rate).value
+                        if isinstance(raw_rate, (int, float)):
+                            correct_rate = float(raw_rate)
+                        elif isinstance(raw_rate, str):
+                            s = raw_rate.strip().rstrip('%')
+                            correct_rate = float(s) / 100 if s else None
+                    except (ValueError, TypeError):
+                        correct_rate = None
+                    try:
+                        lead_errors = int(ws.cell(r, col_lead).value or 0)
+                    except (ValueError, TypeError):
+                        lead_errors = 0
+                else:
+                    try:
+                        raw_rate = ws.cell(r, col_rate).value
+                        if isinstance(raw_rate, (int, float)):
+                            correct_rate = float(raw_rate)
+                        elif isinstance(raw_rate, str):
+                            s = raw_rate.strip().rstrip('%')
+                            correct_rate = float(s) / 100 if s else None
+                    except (ValueError, TypeError):
+                        correct_rate = None
+                    try:
+                        lead_errors = int(ws.cell(r, col_lead).value or 0)
+                    except (ValueError, TypeError):
+                        lead_errors = 0
+
+                data['personal_stats'].append({
+                    'table_num': tn,
+                    'position': pos,
+                    'name': name_val.strip(),
+                    'declarer_count': declarer_count,
+                    'contract_ok_count': contract_ok_count,
+                    'correct_rate': correct_rate,
+                    'lead_errors': lead_errors,
+                })
+                tn += 1
+
+    for sn in wb.sheetnames:
+        if not sn.isdigit():
+            continue
+        board_num = int(sn)
+        ws2 = wb[sn]
+
+        header_row2 = 1
+        col_map = {}
+        for c in range(1, ws2.max_column + 1):
+            h = ws2.cell(header_row2, c).value
+            if h:
+                col_map[str(h).strip()] = c
+
+        col_table = col_map.get('桌号', 1)
+        col_score = col_map.get('分数', 2)
+        col_std_score = col_map.get('标准分', 3)
+        col_contract = col_std_score + 3 if col_std_score else 6
+        col_lead = col_map.get('首引', 7)
+        col_lead_ok = col_lead + 1 if col_lead else None
+
+        std_raw = str(ws2.cell(header_row2, col_contract).value or '').strip()
+        try:
+            std_score = int(ws2.cell(header_row2 + 1, col_std_score).value) if col_std_score and ws2.cell(header_row2 + 1, col_std_score).value is not None else None
+        except (ValueError, TypeError):
+            std_score = None
+
+        std_full = std_raw
+        std_parsed = _parse_contract_part(std_raw)
+        if std_parsed and not _has_result_suffix(std_raw) and std_score is not None:
+            decl, level, suit = std_parsed
+            td = score_to_trick_diff(level, suit, std_score, decl)
+            if td is not None:
+                std_full = format_result_string(decl, level, suit, td)
+
+        board_info = {
+            'board_num': board_num,
+            'std_contract_raw': std_raw,
+            'std_contract_full': std_full,
+            'std_score': std_score,
+            'table_rows': {},
+        }
+
+        for r in range(header_row2 + 1, ws2.max_row + 1):
+            tn = ws2.cell(r, col_table).value
+            if not isinstance(tn, int):
+                continue
+
+            ci = str(ws2.cell(r, col_contract).value or '').strip()
+
+            raw_lead = str(ws2.cell(r, col_lead).value or '').strip() if col_lead else ''
+            lead = raw_lead
+            if raw_lead and ' ' in raw_lead:
+                lead = raw_lead.rsplit(' ', 1)[0]
+
+            cell_font = ws2.cell(r, col_lead).font if col_lead else None
+            is_red = False
+            if cell_font and cell_font.color and cell_font.color.type == 'rgb':
+                rgb = getattr(cell_font.color, 'rgb', '') or ''
+                if rgb.startswith('FF') and rgb[2:4] != rgb[4:6]:
+                    is_red = rgb[2:4] in ('FF',) and rgb[4:6] < '80' and rgb[6:8] < '80'
+                elif rgb.startswith('00') and len(rgb) == 8:
+                    pass
+                else:
+                    try:
+                        r_val = int(rgb[2:4], 16)
+                        g_val = int(rgb[4:6], 16)
+                        b_val = int(rgb[6:8], 16)
+                        is_red = r_val > 180 and g_val < 120 and b_val < 120
+                    except (ValueError, IndexError):
+                        pass
+            elif cell_font and cell_font.color and cell_font.color.type == 'theme':
+                theme = getattr(cell_font.color, 'theme', None)
+                if theme is not None:
+                    is_red = False
+
+            raw_lok = ws2.cell(r, col_lead_ok).value if col_lead_ok else None
+            lead_ok = None
+            if raw_lok is not None and raw_lok != '':
+                if isinstance(raw_lok, (int, float)):
+                    lead_ok = 'ok' if raw_lok == 1 else ('err' if raw_lok == 0 else None)
+                elif isinstance(raw_lok, str):
+                    s = raw_lok.strip()
+                    lead_ok = {'正确': 'ok', '错误': 'err', '手外': 'bad_hand',
+                               'ok': 'ok', 'err': 'err', 'bad_hand': 'bad_hand'}.get(s, None)
+
+            if lead_ok is None and is_red:
+                lead_ok = 'err' if ' ' in raw_lead else 'bad_hand'
+
+            row_data = {
+                'table_num': tn,
+                'contract_input': ci,
+                'lead': lead,
+                'lead_ok': lead_ok,
+                'actual_score': None,
+                'score_diff': None,
+                'imp': None,
+                'contract_correct': None,
+                'skip': False,
+            }
+
+            if not ci or (len(ci) == 1 and ci in ('N', 'E', 'S', 'W')):
+                row_data['skip'] = True
+            else:
+                inp_p = _parse_contract_part(ci)
+                if inp_p and std_parsed:
+                    row_data['contract_correct'] = '正确' if inp_p == std_parsed else '错误'
+
+                if _has_result_suffix(ci):
+                    full = _parse_full_contract(ci)
+                    if full:
+                        decl, level, suit, td = full
+                        s = calc_score(level, suit, td)
+                        if decl in ('E', 'W'):
+                            s = -s
+                        row_data['actual_score'] = s
+                        if std_score is not None:
+                            row_data['score_diff'] = s - std_score
+                            row_data['imp'] = calc_imp(row_data['score_diff'])
+
+            board_info['table_rows'][tn] = row_data
+
+        data['boards'][board_num] = board_info
+
+    wb.close()
+    return data
+
+
+class MatchEditorWindow(tk.Toplevel):
+    def __init__(self, parent, project_dir, match_number):
+        super().__init__(parent)
+        self.title('比赛 %d - 成绩录入' % match_number)
+        self.geometry('1100x750')
+        self.project_dir = project_dir
+        self.match_number = match_number
+        self.cfg = load_project_config(project_dir)
+        self.data = load_match_data(project_dir, match_number) or {
+            'number': match_number,
+            'path': get_match_path(project_dir, match_number),
+            'tables': [],
+            'boards': {},
+            'penalties': [],
+            'personal_stats': [],
+        }
+        self.boards_count = len(self.data['boards'])
+        self.tables_count = len(self.data['tables'])
+
+        from . import pbn_reader as pbn
+        pbn_path = pbn.pbn_path_for_match(project_dir, match_number)
+        self.pbn_boards = pbn.parse_pbn_file(pbn_path) if pbn_path else {}
+
+        self._build_ui()
+
+    def _build_ui(self):
+        top = ttk.Frame(self, padding=8)
+        top.pack(fill='x')
+        ttk.Label(top, text='比赛 %d' % self.match_number, font=('', 14, 'bold')).pack(side='left')
+        self.count_labels = {}
+        lbl_b = ttk.Label(top, text='牌数: %d' % self.boards_count)
+        lbl_b.pack(side='left', padx=15)
+        lbl_t = ttk.Label(top, text='桌数: %d' % self.tables_count)
+        lbl_t.pack(side='left')
+        self.count_labels['boards'] = lbl_b
+        self.count_labels['tables'] = lbl_t
+        ttk.Button(top, text='保存', command=self._save).pack(side='right', padx=5)
+        ttk.Button(top, text='取消', command=self.destroy).pack(side='right', padx=5)
+
+        self.notebook = ttk.Notebook(self)
+        self.notebook.pack(fill='both', expand=True, padx=8, pady=5)
+
+        self._build_standard_tab()
+        self._build_tables_tab()
+
+        self.board_notebook = ttk.Notebook(self.notebook)
+        self.notebook.add(self.board_notebook, text='牌视角')
+
+        self.table_notebook = ttk.Notebook(self.notebook)
+        self.notebook.add(self.table_notebook, text='桌视角')
+
+        self._table_trees = {}
+        self._board_tabs = {}
+        self._board_trees = {}
+
+        for bn in range(1, self.boards_count + 1):
+            self._build_board_first_tab(bn)
+        for t in range(1, self.tables_count + 1):
+            self._build_table_tab(t)
+
+        self._build_grade_tab()
+
+    def _build_standard_tab(self):
+        frame = ttk.Frame(self.notebook, padding=10)
+        self.notebook.add(frame, text='标准结果')
+
+        tip = ttk.Label(frame, text='每副牌录入一个或多个标准定约/结果（用逗号分隔多个），如: N4H+2 或 N4H+2, E4S=', foreground='gray')
+        tip.pack(anchor='w', pady=(0, 5))
+
+        cols = ('board', 'declarer', 'input', 'pure_contract', 'score')
+        tree_frame = ttk.Frame(frame)
+        tree_frame.pack(fill='both', expand=True)
+
+        tree = ttk.Treeview(tree_frame, columns=cols, show='headings', height=20)
+        tree.heading('board', text='牌号')
+        tree.heading('declarer', text='默认庄家')
+        tree.heading('input', text='标准结果录入')
+        tree.heading('pure_contract', text='标准定约(纯)')
+        tree.heading('score', text='标准分')
+        tree.column('board', width=60, anchor='center')
+        tree.column('declarer', width=80, anchor='center')
+        tree.column('input', width=250)
+        tree.column('pure_contract', width=200, anchor='center')
+        tree.column('score', width=100, anchor='center')
+        tree.tag_configure('odd', background='#f5f5f5')
+        tree.pack(side='left', fill='both', expand=True)
+
+        scroll = ttk.Scrollbar(tree_frame, orient='vertical', command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right', fill='y')
+
+        self.standard_tree = tree
+        self.standard_input_vars = {}
+        self._standard_items = {}
+
+        for i in range(1, self.boards_count + 1):
+            default_declarer = declarer_by_board(i)
+            existing = self.data['boards'].get(i, {}).get('std_contract_raw', '')
+
+            input_var = tk.StringVar(value=str(existing) if existing else '')
+            self.standard_input_vars[i] = input_var
+
+            row_idx = i - 1
+            tag = 'odd' if row_idx % 2 == 1 else 'even'
+            item = tree.insert('', 'end', iid=str(i), values=(
+                i,
+                default_declarer,
+                '',
+                '',
+                ''
+            ), tags=(tag,))
+
+            input_var.trace_add('write', lambda *a, b=i: self._on_standard_input(b))
+            tree.set(item, 'input', str(existing) if existing else '')
+            self._standard_items[i] = item
+
+            self._update_standard_row(i)
+
+        btn_row = ttk.Frame(frame)
+        btn_row.pack(fill='x', pady=10)
+        ttk.Button(btn_row, text='批量填充', command=self._batch_fill_standard).pack(side='left', padx=5)
+        ttk.Separator(btn_row, orient='vertical').pack(side='left', fill='y', padx=10)
+
+        ttk.Label(btn_row, text='添加:').pack(side='left')
+        self.add_boards_var = tk.StringVar(value='12')
+        ttk.Entry(btn_row, textvariable=self.add_boards_var, width=5).pack(side='left', padx=3)
+        ttk.Button(btn_row, text='副牌', command=self._add_boards).pack(side='left', padx=3)
+        ttk.Button(btn_row, text='删除选中行', command=self._delete_selected_boards).pack(side='left', padx=10)
+
+    def _on_standard_input(self, board_num):
+        self._update_standard_row(board_num)
+
+    def _update_standard_row(self, board_num):
+        var = self.standard_input_vars.get(board_num)
+        if not var:
+            return
+        text = var.get().strip()
+        item = self._standard_items.get(board_num)
+        if not item:
+            return
+
+        if not text:
+            self.standard_tree.set(item, 'pure_contract', '')
+            self.standard_tree.set(item, 'score', '')
+            return
+
+        contracts = []
+        scores = []
+        for part in re.split(r'[,/;]', text):
+            part = part.strip().upper()
+            if not part:
+                continue
+            parsed = parse_result_string(part)
+            if parsed:
+                contracts.append(parsed['pure_contract'])
+                sign = parsed['sign']
+                tricks = parsed['tricks']
+                if sign == '+':
+                    trick_diff = tricks
+                elif sign == '=':
+                    trick_diff = 0
+                else:
+                    trick_diff = -tricks
+                score = calc_score(parsed['level'], parsed['suit'], trick_diff)
+                if parsed['declarer'] in ('E', 'W'):
+                    score = -score
+                scores.append(str(score) if score is not None else '?')
+
+        self.standard_tree.set(item, 'pure_contract', ', '.join(contracts))
+        self.standard_tree.set(item, 'score', ', '.join(scores))
+
+    def _batch_fill_standard(self):
+        dlg = BatchStandardDialog(self)
+        self.wait_window(dlg)
+        if dlg.results:
+            for board_num, text in dlg.results.items():
+                if 1 <= board_num <= self.boards_count:
+                    self.standard_input_vars[board_num].set(text)
+
+    def _refresh_count_labels(self):
+        self.count_labels['boards'].config(text='牌数: %d' % self.boards_count)
+        self.count_labels['tables'].config(text='桌数: %d' % self.tables_count)
+
+    def _add_boards(self):
+        try:
+            n = int(self.add_boards_var.get().strip())
+        except ValueError:
+            messagebox.showerror('错误', '请输入正整数')
+            return
+        if n <= 0:
+            messagebox.showerror('错误', '请输入正整数')
+            return
+
+        start = self.boards_count + 1
+        for i in range(start, start + n):
+            default_declarer = declarer_by_board(i)
+            input_var = tk.StringVar(value='')
+            self.standard_input_vars[i] = input_var
+
+            row_idx = i - 1
+            tag = 'odd' if row_idx % 2 == 1 else 'even'
+            item = self.standard_tree.insert('', 'end', iid=str(i), values=(
+                i, default_declarer, '', '', '',
+            ), tags=(tag,))
+            self._standard_items[i] = item
+
+            input_var.trace_add('write', lambda *a, b=i: self._on_standard_input(b))
+
+            for tn in range(1, self.tables_count + 1):
+                ttree = self._table_trees.get(tn)
+                if ttree is not None:
+                    ttree.insert('', 'end', iid=str(i), values=(
+                        i, default_declarer, '', '', '', '', '', ''
+                    ), tags=(tag,))
+
+            self._build_board_first_tab(i)
+
+        self.boards_count += n
+        self._refresh_count_labels()
+
+    def _delete_selected_boards(self):
+        sel = self.standard_tree.selection()
+        if not sel:
+            messagebox.showinfo('提示', '请先选中要删除的行')
+            return
+
+        nums_to_del = sorted([int(iid) for iid in sel], reverse=True)
+        for bn in nums_to_del:
+            self.standard_tree.delete(str(bn))
+            self._standard_items.pop(bn, None)
+            self.standard_input_vars.pop(bn, None)
+            for tn in range(1, self.tables_count + 1):
+                ttree = self._table_trees.get(tn)
+                if ttree is not None:
+                    try:
+                        ttree.delete(str(bn))
+                    except Exception:
+                        pass
+            for i in range(self.board_notebook.index('end') - 1, -1, -1):
+                if self.board_notebook.tab(i, 'text') == '牌%d' % bn:
+                    self.board_notebook.forget(i)
+                    break
+            self._board_trees.pop(bn, None)
+
+        self.boards_count -= len(nums_to_del)
+        self._renumber_boards()
+        self._refresh_count_labels()
+
+    def _renumber_boards(self):
+        rows = []
+        for old_bn in sorted(self._standard_items.keys()):
+            item = self._standard_items[old_bn]
+            vals = list(self.standard_tree.item(item, 'values'))
+            text = self.standard_input_vars.get(old_bn, tk.StringVar()).get()
+            rows.append((vals, text))
+
+        for item_iid in self.standard_tree.get_children():
+            self.standard_tree.delete(item_iid)
+
+        self._standard_items = {}
+        self.standard_input_vars = {}
+
+        for idx, (vals, text) in enumerate(rows):
+            new_bn = idx + 1
+            new_declarer = declarer_by_board(new_bn)
+            tag = 'odd' if idx % 2 == 1 else 'even'
+            item = self.standard_tree.insert('', 'end', iid=str(new_bn), values=(
+                new_bn, new_declarer, vals[2], vals[3], vals[4]
+            ), tags=(tag,))
+            self._standard_items[new_bn] = item
+            var = tk.StringVar(value=text)
+            self.standard_input_vars[new_bn] = var
+            var.trace_add('write', lambda *a, b=new_bn: self._on_standard_input(b))
+            self._update_standard_row(new_bn)
+
+        for tn in range(1, self.tables_count + 1):
+            ttree = self._table_trees.get(tn)
+            if ttree is None:
+                continue
+            t_rows = []
+            for old_bn_str in ttree.get_children():
+                old_bn = int(old_bn_str)
+                t_rows.append((old_bn, list(ttree.item(old_bn_str, 'values'))))
+            t_rows.sort(key=lambda x: x[0])
+
+            for old_bn_str in ttree.get_children():
+                ttree.delete(old_bn_str)
+
+            self._table_trees[tn] = ttree
+            for idx, (old_bn, vals) in enumerate(t_rows):
+                new_bn = idx + 1
+                new_declarer = declarer_by_board(new_bn)
+                tag = 'odd' if idx % 2 == 1 else 'even'
+                ttree.insert('', 'end', iid=str(new_bn), values=(
+                    new_bn, new_declarer, vals[2], vals[3], vals[4], vals[5], vals[6], vals[7]
+                ), tags=(tag,))
+
+        for old_bn in list(self._board_trees):
+            self._board_trees.pop(old_bn, None)
+
+        for i in range(self.board_notebook.index('end') - 1, -1, -1):
+            self.board_notebook.forget(i)
+
+        for new_bn in range(1, self.boards_count + 1):
+            self._build_board_first_tab(new_bn)
+
+    def _build_board_first_tab(self, board_num):
+        from . import pbn_reader as pbn
+
+        frame = ttk.Frame(self.board_notebook, padding=6)
+        self.board_notebook.add(frame, text='牌%d' % board_num)
+
+        pbn_info = self.pbn_boards.get(board_num, None)
+
+        board_frame = ttk.LabelFrame(frame, text='第 %d 副牌  -  ★=庄家  ●=首攻  ◇=明手' % board_num, padding=6)
+        board_frame.pack(fill='x', pady=(0, 6))
+
+        dealer_text = ''
+        actual_declarer = declarer_by_board(board_num)
+
+        if pbn_info:
+            dealer_text = '发牌人 %s' % pbn_info['dealer']
+            try:
+                s = self.standard_input_vars.get(board_num, tk.StringVar()).get()
+                parsed = parse_result_string(s) if s else None
+                if parsed:
+                    actual_declarer = parsed['declarer']
+            except Exception:
+                pass
+            leader = lead_seat(actual_declarer)
+            dummy = PARTNER[actual_declarer]
+            dealer_pbn = pbn_info['dealer']
+
+            info_bar = ttk.Label(board_frame, text='%s   庄家 %s   明手 %s   首攻 %s' % (
+                dealer_text, actual_declarer, dummy, leader
+            ), font=('', 10, 'bold'), foreground='#333')
+            info_bar.pack(anchor='w', pady=(0, 4))
+
+            canvas_w, canvas_h = 720, 360
+            canvas = tk.Canvas(board_frame, width=canvas_w, height=canvas_h,
+                               bg='#fafafa', highlightthickness=1, highlightbackground='#ccc')
+            canvas.pack()
+
+            hands = pbn_info['deal']['hands']
+
+            font_seat = ('Arial', 12, 'bold')
+            font_marker = ('Arial', 10, 'bold')
+            font_suit = ('Arial', 16, 'bold')
+            font_cards = ('Consolas', 15, 'bold')
+            line_gap = 22
+            suit_order = [('S', '♠'), ('H', '♥'), ('D', '♦'), ('C', '♣')]
+
+            def draw_one_seat(seat_code, x_label_left, cy_top, is_declarer, is_leader, is_dummy, is_dealer, rtl=False):
+                seat_name = {'N': '北', 'S': '南', 'E': '东', 'W': '西'}[seat_code]
+                label_color = '#333'
+                marker_text = ''
+                marker_color = '#999'
+                if is_declarer:
+                    marker_text = ' ★庄'
+                    marker_color = '#c00'
+                    label_color = '#c00'
+                elif is_leader:
+                    marker_text = ' ●首'
+                    marker_color = '#06c'
+                    label_color = '#06c'
+                elif is_dummy:
+                    marker_text = ' ◇明'
+                    marker_color = '#888'
+                elif is_dealer:
+                    marker_text = ' (发)'
+                    marker_color = '#aaa'
+
+                label_text = seat_name + marker_text
+                anchor = 'e' if rtl else 'w'
+                label_x = x_label_left - 80 if rtl else x_label_left
+
+                canvas.create_text(label_x, cy_top, text=label_text,
+                                   font=font_seat, fill=label_color, anchor=anchor)
+
+                hand = hands[seat_code]
+                suit_char_w = 14
+                gap = 22
+                for i, (suit_code, suit_char) in enumerate(suit_order):
+                    y = cy_top + 17 + i * line_gap
+                    is_red = suit_code in ('H', 'D')
+                    suit_color = '#d40000' if is_red else '#222'
+                    cards = hand.get(suit_code, '') or '-'
+                    if rtl:
+                        suit_x = x_label_left
+                        cards_x = x_label_left - suit_char_w - gap
+                        canvas.create_text(suit_x, y, text=suit_char,
+                                           font=font_suit, fill=suit_color, anchor='e')
+                        canvas.create_text(cards_x, y, text=cards,
+                                           font=font_cards, fill='#111', anchor='e')
+                    else:
+                        suit_x = x_label_left
+                        cards_x = x_label_left + suit_char_w + gap
+                        canvas.create_text(suit_x, y, text=suit_char,
+                                           font=font_suit, fill=suit_color, anchor='w')
+                        canvas.create_text(cards_x, y, text=cards,
+                                           font=font_cards, fill='#111', anchor='w')
+
+            x_w = 50
+            x_ns = 230
+            x_e = 420
+            cy_n = 18
+            cy_we = cy_n + 4 * line_gap + 18
+            cy_s = cy_we + 4 * line_gap + 18
+
+            draw_one_seat('N', x_ns, cy_n,
+                          'N' == actual_declarer, 'N' == leader,
+                          'N' == dummy, 'N' == dealer_pbn)
+            draw_one_seat('S', x_ns, cy_s,
+                          'S' == actual_declarer, 'S' == leader,
+                          'S' == dummy, 'S' == dealer_pbn)
+            draw_one_seat('W', x_w, cy_we,
+                          'W' == actual_declarer, 'W' == leader,
+                          'W' == dummy, 'W' == dealer_pbn)
+            draw_one_seat('E', x_e, cy_we,
+                          'E' == actual_declarer, 'E' == leader,
+                          'E' == dummy, 'E' == dealer_pbn)
+        else:
+            ttk.Label(board_frame, text='（未找到第 %d 副牌的 pbn 数据）' % board_num,
+                      foreground='gray', font=('', 11)).pack()
+
+        result_frame = ttk.LabelFrame(frame, text='各桌成绩（横向视角） - 双击行编辑', padding=6)
+        result_frame.pack(fill='both', expand=True)
+
+        cols = ('table', 'NS1', 'EW1', 'score', 'diff', 'imp', 'contract', 'declarer', 'correct', 'lead', 'lead_ok')
+        tree = ttk.Treeview(result_frame, columns=cols, show='headings', height=20)
+        headings = [('table', '桌号', 55), ('NS1', '北', 80), ('EW1', '南', 80),
+                    ('score', '实际分(NS)', 90), ('diff', '分差', 60), ('imp', 'IMP', 60),
+                    ('contract', '定约', 100), ('declarer', '庄家', 55),
+                    ('correct', '正确', 55), ('lead', '首攻', 65), ('lead_ok', '首攻对?', 75)]
+        for c, t, w in headings:
+            tree.heading(c, text=t)
+            tree.column(c, width=w, anchor='center')
+        tree.tag_configure('odd', background='#f5f5f5')
+        tree.tag_configure('even', background='#ffffff')
+        tree.tag_configure('lead_err', foreground='#cc0000')
+        tree.tag_configure('lead_bad', foreground='#cc0000')
+
+        vsb = ttk.Scrollbar(result_frame, orient='vertical', command=tree.yview)
+        tree.configure(yscrollcommand=vsb.set)
+        tree.pack(side='left', fill='both', expand=True)
+        vsb.pack(side='right', fill='y')
+
+        board_std_raw = self.data['boards'].get(board_num, {}).get('std_contract_raw', '')
+        board_std_score = self.data['boards'].get(board_num, {}).get('std_score', '')
+
+        for tn in range(1, self.tables_count + 1):
+            table_info = None
+            for t in self.data['tables']:
+                if t['table_num'] == tn:
+                    table_info = t
+                    break
+            north_name = table_info.get('north', '') if table_info else ''
+            south_name = table_info.get('south', '') if table_info else ''
+
+            row_data = self.data['boards'].get(board_num, {}).get('table_rows', {}).get(tn, {})
+            if row_data.get('skip'):
+                continue
+
+            ci = row_data.get('contract_input', '') or ''
+            decl = ci[0] if ci and ci[0] in 'NESW' else ''
+            lok = row_data.get('lead_ok')
+            lok_text = {'ok': '✓', 'err': '✗', 'bad_hand': '手外'}.get(lok or '', '')
+            lead_raw = row_data.get('lead', '') or ''
+
+            display_lead = lead_raw
+            extra_tags = []
+            if lok == 'err' and lead_raw:
+                lead_pos = lead_seat(decl) if decl else ''
+                if lead_pos and table_info:
+                    lead_name = table_info.get(
+                        {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[lead_pos], '') or ''
+                    if lead_name:
+                        display_lead = lead_raw + ' ' + lead_name
+                extra_tags.append('lead_err')
+            elif lok == 'bad_hand' and lead_raw:
+                extra_tags.append('lead_bad')
+
+            tag = 'odd' if (tn - 1) % 2 == 1 else 'even'
+            all_tags = (tag,) + tuple(extra_tags)
+            tree.insert('', 'end', iid=str(tn), values=(
+                tn,
+                north_name or '',
+                south_name or '',
+                row_data.get('actual_score', '') or '',
+                row_data.get('score_diff', '') or '',
+                row_data.get('imp', '') or '',
+                ci,
+                decl,
+                row_data.get('contract_correct', '') or '',
+                display_lead,
+                lok_text,
+            ), tags=all_tags)
+
+        tree.bind('<Double-1>', lambda e, bn=board_num: self._edit_board_first_row(bn))
+
+        tab_idx = self.board_notebook.index('end') - 1
+        self._board_trees[board_num] = {'index': tab_idx, 'tree': tree}
+
+    def _edit_board_first_row(self, board_num):
+        sel_info = self._board_trees.get(board_num)
+        if not sel_info:
+            return
+        tree = sel_info['tree']
+        sel = tree.selection()
+        if not sel:
+            return
+        tn = int(sel[0])
+        ttree = self._table_trees.get(tn)
+        if ttree:
+            for i in range(self.notebook.index('end')):
+                if self.notebook.tab(i, 'text') == '桌视角':
+                    self.notebook.select(i)
+                    break
+            tidx = self._find_table_tab_index(tn)
+            if tidx >= 0:
+                self.table_notebook.select(tidx)
+            try:
+                ttree.selection_set(str(board_num))
+                ttree.see(str(board_num))
+            except Exception:
+                pass
+
+    def _find_table_tab_index(self, table_num):
+        for i in range(self.table_notebook.index('end')):
+            if self.table_notebook.tab(i, 'text') == '桌%d' % table_num:
+                return i
+        return -1
+
+    def _add_tables(self):
+        try:
+            n = int(self.add_tables_var.get().strip())
+        except ValueError:
+            messagebox.showerror('错误', '请输入正整数')
+            return
+        if n <= 0:
+            messagebox.showerror('错误', '请输入正整数')
+            return
+
+        start = self.tables_count + 1
+        for tn in range(start, start + n):
+            self._build_table_tab(tn)
+
+            tag = 'odd' if (tn - 1) % 2 == 1 else 'even'
+            self.tables_tree.insert('', 'end', iid=str(tn),
+                                    values=(tn, '', '', '', '', '', ''),
+                                    tags=(tag,))
+
+            for bn in range(1, self.boards_count + 1):
+                tab_info = self._board_trees.get(bn)
+                if tab_info:
+                    t = tab_info['tree']
+                    t.insert('', 'end', iid=str(tn), values=(
+                        tn, '', '', '', '', '', '', '', '', '', ''
+                    ), tags=(tag,))
+
+        self.tables_count += n
+        self._refresh_count_labels()
+
+    def _delete_selected_tables(self):
+        sel = self.tables_tree.selection()
+        if not sel:
+            messagebox.showinfo('提示', '请先选中要删除的桌')
+            return
+
+        nums_to_del = sorted([int(iid) for iid in sel], reverse=True)
+        for tn in nums_to_del:
+            self.tables_tree.delete(str(tn))
+            self._table_trees.pop(tn, None)
+            try:
+                tab_idx = None
+                for i in range(self.table_notebook.index('end')):
+                    if self.table_notebook.tab(i, 'text') == '桌%d' % tn:
+                        tab_idx = i
+                        break
+                if tab_idx is not None:
+                    self.table_notebook.forget(tab_idx)
+            except Exception:
+                pass
+
+            for bn in range(1, self.boards_count + 1):
+                tab_info = self._board_trees.get(bn)
+                if tab_info:
+                    try:
+                        tab_info['tree'].delete(str(tn))
+                    except Exception:
+                        pass
+
+            self.data['tables'] = [t for t in self.data['tables'] if t['table_num'] != tn]
+
+        self.tables_count -= len(nums_to_del)
+        self._renumber_tables()
+        self._refresh_count_labels()
+
+    def _renumber_tables(self):
+        row_list = []
+        for item_iid in self.tables_tree.get_children():
+            vals = list(self.tables_tree.item(item_iid, 'values'))
+            row_list.append(vals)
+
+        for item_iid in self.tables_tree.get_children():
+            self.tables_tree.delete(item_iid)
+
+        new_table_trees = {}
+        for idx, vals in enumerate(row_list):
+            new_tn = idx + 1
+            tag = 'odd' if idx % 2 == 1 else 'even'
+            self.tables_tree.insert('', 'end', iid=str(new_tn),
+                                    values=(new_tn, vals[1], vals[2], vals[3], vals[4], vals[5], vals[6]),
+                                    tags=(tag,))
+
+            old_tn = int(vals[0])
+            if old_tn in self._table_trees:
+                old_tree = self._table_trees.pop(old_tn)
+                self._renumber_table_tab(old_tree, old_tn, new_tn)
+                new_table_trees[new_tn] = old_tree
+
+        self._table_trees.update(new_table_trees)
+
+        for bn in range(1, self.boards_count + 1):
+            tab_info = self._board_trees.get(bn)
+            if not tab_info:
+                continue
+            t = tab_info['tree']
+            t_rows = []
+            for old_tn_str in t.get_children():
+                old_tn = int(old_tn_str)
+                t_rows.append((old_tn, list(t.item(old_tn_str, 'values'))))
+            t_rows.sort(key=lambda x: x[0])
+            for old_tn_str in t.get_children():
+                t.delete(old_tn_str)
+            for idx, (old_tn, vals) in enumerate(t_rows):
+                new_tn = idx + 1
+                tag = 'odd' if idx % 2 == 1 else 'even'
+                t.insert('', 'end', iid=str(new_tn), values=(new_tn,) + tuple(vals[1:]), tags=(tag,))
+
+    def _renumber_table_tab(self, tree, old_tn, new_tn):
+        for i in range(self.table_notebook.index('end')):
+            if self.table_notebook.tab(i, 'text') == '桌%d' % old_tn:
+                self.table_notebook.tab(i, text='桌%d' % new_tn)
+                break
+
+        rows = []
+        for bn_str in tree.get_children():
+            vals = list(tree.item(bn_str, 'values'))
+            rows.append((int(bn_str), vals))
+        rows.sort(key=lambda x: x[0])
+
+        for bn_str in tree.get_children():
+            tree.delete(bn_str)
+
+        for idx, (old_bn, vals) in enumerate(rows):
+            tag = 'odd' if idx % 2 == 1 else 'even'
+            tree.insert('', 'end', iid=str(old_bn), values=vals, tags=(tag,))
+
+    def _build_tables_tab(self):
+        frame = ttk.Frame(self.notebook, padding=10)
+        self.notebook.add(frame, text='桌名单')
+
+        top = ttk.Frame(frame)
+        top.pack(fill='x', pady=(0, 10))
+        ttk.Label(top, text='提示：点击每个桌号编辑4个座位的学生。三人桌请留空明手位置。', foreground='gray').pack(side='left')
+
+        cols = ('table', 'N', 'S', 'E', 'W', '3人桌', '起始牌')
+        tree_frame = ttk.Frame(frame)
+        tree_frame.pack(fill='both', expand=True)
+
+        tree = ttk.Treeview(tree_frame, columns=cols, show='headings', height=20)
+        for c, t, w, a in [
+            ('table', '桌号', 60, 'center'),
+            ('N', '北', 120, 'center'), ('S', '南', 120, 'center'),
+            ('E', '东', 120, 'center'), ('W', '西', 120, 'center'),
+            ('3人桌', '3人桌', 70, 'center'),
+            ('起始牌', '起始牌号', 80, 'center'),
+        ]:
+            tree.heading(c, text=t)
+            tree.column(c, width=w, anchor=a)
+        tree.tag_configure('odd', background='#f5f5f5')
+        tree.pack(side='left', fill='both', expand=True)
+
+        self.tables_tree = tree
+
+        all_students = self._get_student_names()
+
+        for i in range(1, self.tables_count + 1):
+            existing = None
+            for t in self.data['tables']:
+                if t['table_num'] == i:
+                    existing = t
+                    break
+            if existing:
+                n = existing.get('north', '') or ''
+                s = existing.get('south', '') or ''
+                e = existing.get('east', '') or ''
+                w = existing.get('west', '') or ''
+            else:
+                n = s = e = w = ''
+
+            tag = 'odd' if (i - 1) % 2 == 1 else 'even'
+            tree.insert('', 'end', iid=str(i),
+                        values=(i, n, s, e, w, '', ''),
+                        tags=(tag,))
+
+        tree.bind('<Double-1>', lambda e: self._edit_table())
+
+        edit_btn_frame = ttk.Frame(frame)
+        edit_btn_frame.pack(fill='x', pady=10)
+        ttk.Button(edit_btn_frame, text='编辑选中桌', command=self._edit_table).pack(side='left', padx=5)
+        ttk.Separator(edit_btn_frame, orient='vertical').pack(side='left', fill='y', padx=10)
+
+        ttk.Label(edit_btn_frame, text='添加:').pack(side='left')
+        self.add_tables_var = tk.StringVar(value='6')
+        ttk.Entry(edit_btn_frame, textvariable=self.add_tables_var, width=5).pack(side='left', padx=3)
+        ttk.Button(edit_btn_frame, text='桌', command=self._add_tables).pack(side='left', padx=3)
+        ttk.Button(edit_btn_frame, text='删除选中桌', command=self._delete_selected_tables).pack(side='left', padx=10)
+
+    def _edit_table(self):
+        sel = self.tables_tree.selection()
+        if not sel:
+            return
+        table_num = int(sel[0])
+        dlg = TableRosterDialog(self, self.project_dir, table_num, self.data, self.boards_count)
+        self.wait_window(dlg)
+        if dlg.result:
+            self.tables_tree.item(str(table_num), values=(
+                table_num,
+                dlg.result.get('north', ''),
+                dlg.result.get('south', ''),
+                dlg.result.get('east', ''),
+                dlg.result.get('west', ''),
+                '是' if dlg.result.get('three_person') else '',
+                dlg.result.get('start_board', ''),
+            ))
+            for bn in range(1, self.boards_count + 1):
+                tab_info = self._board_trees.get(bn)
+                if tab_info:
+                    old_vals = list(tab_info['tree'].item(str(table_num), 'values'))
+                    old_vals[1] = dlg.result.get('north', '')
+                    old_vals[2] = dlg.result.get('south', '')
+                    tab_info['tree'].item(str(table_num), values=tuple(old_vals))
+
+    def _get_student_names(self):
+        from . import students as s
+        return [st['name'] for st in s.load_students(self.project_dir) if st.get('active', True)]
+
+    def _build_table_tab(self, table_num):
+        frame = ttk.Frame(self.table_notebook, padding=10)
+        self.table_notebook.add(frame, text='桌%d' % table_num)
+
+        top = ttk.Frame(frame)
+        top.pack(fill='x', pady=(0, 5))
+
+        table_info = None
+        for t in self.data['tables']:
+            if t['table_num'] == table_num:
+                table_info = t
+                break
+        if not table_info:
+            table_info = {'north': '', 'south': '', 'east': '', 'west': ''}
+
+        names = 'N: %s  S: %s  |  E: %s  W: %s' % (
+            table_info.get('north', ''), table_info.get('south', ''),
+            table_info.get('east', ''), table_info.get('west', ''),
+        )
+        ttk.Label(top, text=names, font=('', 11, 'bold')).pack(side='left')
+
+        form_frame = ttk.LabelFrame(frame, text='调整分 & VP副数', padding=8)
+        form_frame.pack(fill='x', pady=5)
+
+        adj_row = ttk.Frame(form_frame)
+        adj_row.pack(fill='x')
+        ttk.Label(adj_row, text='南北调整分:').grid(row=0, column=0, padx=5)
+        ns_adj_var = tk.StringVar(value=str(table_info.get('ns_adj', 0) or 0))
+        ttk.Entry(adj_row, textvariable=ns_adj_var, width=8).grid(row=0, column=1)
+        ttk.Label(adj_row, text='  东西调整分:').grid(row=0, column=2, padx=5)
+        ew_adj_var = tk.StringVar(value=str(table_info.get('ew_adj', 0) or 0))
+        ttk.Entry(adj_row, textvariable=ew_adj_var, width=8).grid(row=0, column=3)
+        ttk.Label(adj_row, text='  VP用副数:').grid(row=0, column=4, padx=5)
+        vp_boards_var = tk.StringVar(value=str(table_info.get('completed', 0) or 0))
+        ttk.Entry(adj_row, textvariable=vp_boards_var, width=6).grid(row=0, column=5)
+
+        tip = ttk.Label(frame, text='提示：请先在"标准结果"tab录入所有牌的标准结果。每副牌录入实际得分（南北视角），程序自动算分差和IMP。', foreground='gray')
+        tip.pack(anchor='w', pady=5)
+
+        cols = ('board', 'declarer', 'actual_score', 'contract_input', 'pure_contract', 'correct', 'lead', 'lead_ok')
+        tree_frame = ttk.Frame(frame)
+        tree_frame.pack(fill='both', expand=True)
+
+        tree = ttk.Treeview(tree_frame, columns=cols, show='headings', height=25)
+        for c, t, w, a in [
+            ('board', '牌号', 50, 'center'),
+            ('declarer', '默认庄', 60, 'center'),
+            ('actual_score', '实际得分(NS)', 110, 'center'),
+            ('contract_input', '定约输入(N4H+2)', 160, 'center'),
+            ('pure_contract', '纯定约', 80, 'center'),
+            ('correct', '正确?', 60, 'center'),
+            ('lead', '首引牌张', 90, 'center'),
+            ('lead_ok', '首攻对?', 75, 'center'),
+        ]:
+            tree.heading(c, text=t)
+            tree.column(c, width=w, anchor=a)
+        tree.tag_configure('odd', background='#f5f5f5')
+        tree.tag_configure('even', background='#ffffff')
+        tree.tag_configure('lead_err', foreground='#cc0000')
+        tree.tag_configure('lead_bad', foreground='#cc0000')
+        tree.pack(side='left', fill='both', expand=True)
+
+        scroll = ttk.Scrollbar(tree_frame, orient='vertical', command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right', fill='y')
+
+        self._table_trees[table_num] = tree
+
+        for i in range(1, self.boards_count + 1):
+            declarer = declarer_by_board(i)
+            board_data = self.data['boards'].get(i, {})
+            row_data = board_data.get('table_rows', {}).get(table_num, {})
+            if row_data.get('skip'):
+                continue
+
+            actual_score = row_data.get('actual_score', '') or ''
+            contract_raw = row_data.get('contract_input', '') or ''
+            lead = row_data.get('lead', '') or ''
+            correct = row_data.get('contract_correct', '') or ''
+            lead_ok = row_data.get('lead_ok')
+            lead_ok_text = {'ok': '✓', 'err': '✗', 'bad_hand': '手外'}.get(lead_ok or '', '')
+
+            display_lead = lead
+            extra_tags = []
+            if lead_ok == 'err' and lead:
+                ci_disp = contract_raw
+                if ci_disp and ci_disp[0] in 'NESW':
+                    lead_pos = lead_seat(ci_disp[0])
+                    lead_name = table_info.get(
+                        {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[lead_pos], '') or ''
+                    if lead_name:
+                        display_lead = lead + ' ' + lead_name
+                extra_tags.append('lead_err')
+            elif lead_ok == 'bad_hand' and lead:
+                extra_tags.append('lead_bad')
+
+            tag = 'odd' if (i - 1) % 2 == 1 else 'even'
+            all_tags = (tag,) + tuple(extra_tags)
+            tree.insert('', 'end', iid=str(i),
+                        values=(i, declarer, actual_score, contract_raw, '', correct, display_lead, lead_ok_text),
+                        tags=all_tags)
+
+        tree.bind('<Double-1>', lambda e, tn=table_num: self._edit_board_entry(tn))
+
+        save_row = ttk.Frame(frame)
+        save_row.pack(fill='x', pady=5)
+        ttk.Label(save_row, text='双击行编辑该副牌', foreground='gray').pack(side='left')
+
+    def _build_grade_tab(self):
+        frame = ttk.Frame(self.notebook, padding=8)
+        self.notebook.add(frame, text='成绩汇总')
+
+        top_bar = ttk.Frame(frame)
+        top_bar.pack(fill='x', pady=(0, 5))
+        ttk.Button(top_bar, text='检查首引', command=self._refresh_grade_imp).pack(side='left', padx=3)
+        ttk.Button(top_bar, text='计算 VP', command=self._refresh_grade_vp).pack(side='left', padx=3)
+        ttk.Label(top_bar, text='提示：检查首引=自动汇总首攻错误和手外处罚；计算VP=用调整后的IMP和结算副数算VP',
+                  foreground='gray').pack(side='left', padx=10)
+
+        top_frame = ttk.LabelFrame(frame, text='桌数据汇总（点击行可在下方编辑调整分和结算副数）', padding=6)
+        top_frame.pack(fill='both', expand=True)
+
+        cols = ('table', 'N', 'S', 'E', 'W', 'NS_IMP', 'EW_IMP', 'NS_adj', 'EW_adj',
+                'NS_VP', 'EW_VP', 'done', 'settle')
+        t = ttk.Treeview(top_frame, columns=cols, show='headings', height=12)
+        for c, h, w in [
+            ('table', '桌号', 45), ('N', '北', 70), ('S', '南', 70), ('E', '东', 70), ('W', '西', 70),
+            ('NS_IMP', '南北IMP', 70), ('EW_IMP', '东西IMP', 70),
+            ('NS_adj', '南北调整分', 80), ('EW_adj', '东西调整分', 80),
+            ('NS_VP', '南北VP', 65), ('EW_VP', '东西VP', 65),
+            ('done', '完成牌数', 65), ('settle', '结算副数', 65),
+        ]:
+            t.heading(c, text=h)
+            t.column(c, width=w, anchor='center')
+        t.tag_configure('odd', background='#f5f5f5')
+        t.pack(fill='both', expand=True)
+        t.bind('<<TreeviewSelect>>', lambda e: self._on_grade_table_select())
+        self._grade_tree = t
+
+        edit_frame = ttk.LabelFrame(frame, text='编辑选中桌', padding=5)
+        edit_frame.pack(fill='x', pady=5)
+        self._grade_edit_vars = {'ns_adj': tk.StringVar(), 'ew_adj': tk.StringVar(), 'settle': tk.StringVar()}
+        row = ttk.Frame(edit_frame)
+        row.pack(fill='x')
+        ttk.Label(row, text='桌号:').pack(side='left')
+        self._grade_edit_table = ttk.Label(row, text='-', width=5, foreground='blue', font=('', 10, 'bold'))
+        self._grade_edit_table.pack(side='left', padx=5)
+        ttk.Label(row, text='NS调整分:').pack(side='left', padx=(15, 3))
+        ttk.Entry(row, textvariable=self._grade_edit_vars['ns_adj'], width=6).pack(side='left')
+        ttk.Label(row, text='EW调整分:').pack(side='left', padx=(15, 3))
+        ttk.Entry(row, textvariable=self._grade_edit_vars['ew_adj'], width=6).pack(side='left')
+        ttk.Label(row, text='结算副数:').pack(side='left', padx=(15, 3))
+        ttk.Entry(row, textvariable=self._grade_edit_vars['settle'], width=6).pack(side='left')
+        ttk.Button(row, text='保存编辑', command=self._save_grade_edit).pack(side='left', padx=15)
+
+        bot_frame = ttk.LabelFrame(frame, text='个人统计', padding=6)
+        bot_frame.pack(fill='both', expand=True, pady=(5, 0))
+
+        pcols = ('pos', 'name', 'declarer', 'contract_ok', 'correct_rate', 'lead_err')
+        pt = ttk.Treeview(bot_frame, columns=pcols, show='headings', height=10)
+        for c, h, w in [
+            ('pos', '方位', 50), ('name', '姓名', 100),
+            ('declarer', '做庄数', 65), ('contract_ok', '定约正确数', 80),
+            ('correct_rate', '正确率', 70), ('lead_err', '首引错误数', 80),
+        ]:
+            pt.heading(c, text=h)
+            pt.column(c, width=w, anchor='center')
+        pt.tag_configure('odd', background='#f5f5f5')
+        pt.pack(fill='both', expand=True)
+        self._grade_pstats_tree = pt
+
+        self._grade_lead_errors = {tn: {'N': 0, 'S': 0, 'E': 0, 'W': 0}
+                                    for tn in range(1, self.tables_count + 1)}
+
+        self._refresh_grade_imp()
+
+    def _compute_lead_errors_and_adj(self):
+        from .pbn_reader import lead_seat
+        lead_errors_per_table = {tn: {'N': 0, 'S': 0, 'E': 0, 'W': 0}
+                                  for tn in range(1, self.tables_count + 1)}
+        bad_hand_adj = {tn: [0, 0] for tn in range(1, self.tables_count + 1)}
+        for bn in range(1, self.boards_count + 1):
+            board_info = self.data['boards'].get(bn, {})
+            table_rows = board_info.get('table_rows', {})
+            for tn in range(1, self.tables_count + 1):
+                row = table_rows.get(tn, {})
+                if row.get('skip'):
+                    continue
+                actual = row.get('actual_score')
+                if actual is None or actual == '':
+                    continue
+                lok = row.get('lead_ok')
+                if lok == 'err':
+                    ci = row.get('contract_input', '')
+                    decl = ci[0] if ci and ci[0] in 'NESW' else ''
+                    if decl:
+                        lead_pos = lead_seat(decl)
+                        lead_errors_per_table[tn][lead_pos] += 1
+                elif lok == 'bad_hand':
+                    bad_hand_adj[tn][0] -= 1
+                    bad_hand_adj[tn][1] -= 1
+        self._grade_lead_errors = lead_errors_per_table
+        self._grade_bad_hand_adj = bad_hand_adj
+
+    def _compute_board_sums(self):
+        board_sums = {}
+        for bn in range(1, self.boards_count + 1):
+            board_info = self.data['boards'].get(bn, {})
+            std_score = board_info.get('std_score')
+            table_rows = board_info.get('table_rows', {})
+            board_sums[bn] = {}
+            for tn in range(1, self.tables_count + 1):
+                row = table_rows.get(tn, {})
+                board_sums[bn][tn] = {
+                    'actual_score': row.get('actual_score'),
+                    'imp': None, 'completed': False,
+                }
+                if row.get('skip'):
+                    continue
+                try:
+                    actual = float(row.get('actual_score') or 0)
+                except (ValueError, TypeError):
+                    continue
+                if actual is None or std_score is None:
+                    continue
+                score_diff = actual - std_score
+                board_sums[bn][tn]['imp'] = calc_imp(score_diff)
+                board_sums[bn][tn]['completed'] = True
+        return board_sums
+
+    def _refresh_grade_imp(self):
+        self._compute_lead_errors_and_adj()
+        board_sums = self._compute_board_sums()
+        lead_penalty = self.cfg.get('lead_penalty_imp', 1) if self.cfg else 1
+
+        for item in self._grade_tree.get_children():
+            self._grade_tree.delete(item)
+
+        self._grade_ns_final = {}
+        self._grade_ew_final = {}
+
+        for tn in range(1, self.tables_count + 1):
+            table_info = self.data['tables'][tn - 1] if tn - 1 < len(self.data['tables']) else {}
+            ns_adj = table_info.get('ns_adj', 0) or 0
+            ew_adj = table_info.get('ew_adj', 0) or 0
+
+            ns_imp_sum = 0
+            completed = 0
+            for bn in range(1, self.boards_count + 1):
+                rd = board_sums[bn][tn]
+                if rd.get('completed') and rd.get('imp') is not None:
+                    ns_imp_sum += rd['imp']
+                    completed += 1
+            ew_imp_sum = -ns_imp_sum
+
+            le = self._grade_lead_errors.get(tn, {'N': 0, 'S': 0, 'E': 0, 'W': 0})
+            ns_lead = (le.get('N', 0) + le.get('S', 0)) * lead_penalty
+            ew_lead = (le.get('E', 0) + le.get('W', 0)) * lead_penalty
+
+            bh = self._grade_bad_hand_adj.get(tn, [0, 0])
+            total_ns_adj = ns_adj + bh[0]
+            total_ew_adj = ew_adj + bh[1]
+            ns_final = ns_imp_sum + total_ns_adj - ns_lead
+            ew_final = ew_imp_sum + total_ew_adj - ew_lead
+
+            self._grade_ns_final[tn] = ns_final
+            self._grade_ew_final[tn] = ew_final
+
+            tag = 'odd' if (tn - 1) % 2 == 1 else 'even'
+            self._grade_tree.insert('', 'end', iid=str(tn), values=(
+                tn,
+                table_info.get('north', ''), table_info.get('south', ''),
+                table_info.get('east', ''), table_info.get('west', ''),
+                ns_final, ew_final,
+                total_ns_adj, total_ew_adj,
+                '', '',
+                completed,
+                table_info.get('settle_boards', 4) or 4,
+            ), tags=(tag,))
+
+        self._refresh_grade_pstats(board_sums)
+
+    def _refresh_grade_vp(self):
+        for item in self._grade_tree.get_children():
+            self._grade_tree.delete(item)
+
+        for tn in range(1, self.tables_count + 1):
+            table_info = self.data['tables'][tn - 1] if tn - 1 < len(self.data['tables']) else {}
+            ns_final = self._grade_ns_final.get(tn, 0)
+            ew_final = self._grade_ew_final.get(tn, 0)
+            settle = table_info.get('settle_boards', 4) or 4
+
+            try:
+                ns_vp, _ = calc_vp(ns_final, settle)
+                ew_vp, _ = calc_vp(ew_final, settle)
+            except Exception:
+                ns_vp, ew_vp = 0, 0
+
+            le = self._grade_lead_errors.get(tn, {'N': 0, 'S': 0, 'E': 0, 'W': 0})
+            lead_penalty = self.cfg.get('lead_penalty_imp', 1) if self.cfg else 1
+            bh = self._grade_bad_hand_adj.get(tn, [0, 0])
+            ns_adj = table_info.get('ns_adj', 0) or 0
+            ew_adj = table_info.get('ew_adj', 0) or 0
+            total_ns_adj = ns_adj + bh[0]
+            total_ew_adj = ew_adj + bh[1]
+
+            board_sums = self._compute_board_sums()
+            completed = 0
+            for bn in range(1, self.boards_count + 1):
+                if board_sums[bn][tn].get('completed'):
+                    completed += 1
+
+            tag = 'odd' if (tn - 1) % 2 == 1 else 'even'
+            self._grade_tree.insert('', 'end', iid=str(tn), values=(
+                tn,
+                table_info.get('north', ''), table_info.get('south', ''),
+                table_info.get('east', ''), table_info.get('west', ''),
+                ns_final, ew_final,
+                total_ns_adj, total_ew_adj,
+                round(ns_vp, 2), round(ew_vp, 2),
+                completed, settle,
+            ), tags=(tag,))
+
+    def _refresh_grade_pstats(self, board_sums):
+        for item in self._grade_pstats_tree.get_children():
+            self._grade_pstats_tree.delete(item)
+
+        for tn in range(1, self.tables_count + 1):
+            table_info = self.data['tables'][tn - 1] if tn - 1 < len(self.data['tables']) else {}
+            for pos in ['N', 'S', 'E', 'W']:
+                name = table_info.get({'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[pos], '') or ''
+                if not name:
+                    continue
+                declarer_count = 0
+                contract_ok_count = 0
+                for bn in range(1, self.boards_count + 1):
+                    row = self.data['boards'].get(bn, {}).get('table_rows', {}).get(tn, {})
+                    if row.get('skip'):
+                        continue
+                    ci = row.get('contract_input', '')
+                    if ci and ci[0] == pos:
+                        declarer_count += 1
+                        cc = row.get('contract_correct')
+                        if cc in ('正确', 1):
+                            contract_ok_count += 1
+                rate = '%.0f%%' % (contract_ok_count * 100 / declarer_count) if declarer_count else '-'
+                lead_err = self._grade_lead_errors.get(tn, {}).get(pos, 0)
+                tag = 'odd' if (tn * 4 + ['N', 'S', 'E', 'W'].index(pos)) % 2 == 1 else 'even'
+                self._grade_pstats_tree.insert('', 'end', values=(
+                    pos, name, declarer_count, contract_ok_count, rate, lead_err,
+                ), tags=(tag,))
+
+    def _on_grade_table_select(self):
+        sel = self._grade_tree.selection()
+        if not sel:
+            return
+        tn = int(sel[0])
+        table_info = self.data['tables'][tn - 1] if tn - 1 < len(self.data['tables']) else {}
+        self._grade_edit_table.config(text=str(tn))
+        self._grade_edit_vars['ns_adj'].set(str(table_info.get('ns_adj', 0) or 0))
+        self._grade_edit_vars['ew_adj'].set(str(table_info.get('ew_adj', 0) or 0))
+        self._grade_edit_vars['settle'].set(str(table_info.get('settle_boards', 4) or 4))
+
+    def _save_grade_edit(self):
+        sel = self._grade_tree.selection()
+        if not sel:
+            messagebox.showwarning('提示', '请先在上方表格选中一桌')
+            return
+        tn = int(sel[0])
+        table_info = self.data['tables'][tn - 1] if tn - 1 < len(self.data['tables']) else {}
+        try:
+            table_info['ns_adj'] = int(self._grade_edit_vars['ns_adj'].get().strip() or 0)
+        except ValueError:
+            messagebox.showerror('错误', 'NS调整分必须是整数')
+            return
+        try:
+            table_info['ew_adj'] = int(self._grade_edit_vars['ew_adj'].get().strip() or 0)
+        except ValueError:
+            messagebox.showerror('错误', 'EW调整分必须是整数')
+            return
+        try:
+            settle = int(self._grade_edit_vars['settle'].get().strip() or 4)
+            if settle < 1:
+                raise ValueError
+            table_info['settle_boards'] = settle
+        except ValueError:
+            messagebox.showerror('错误', '结算副数必须是正整数')
+            return
+        self._refresh_grade_imp()
+        self._on_grade_table_select()
+
+    def _edit_board_entry(self, table_num):
+        sel_tree = self._table_trees.get(table_num)
+        if not sel_tree:
+            return
+        sel = sel_tree.selection()
+        if not sel:
+            return
+        board_num = int(sel[0])
+        current_vals = sel_tree.item(sel[0], 'values')
+
+        std_var = self.standard_input_vars.get(board_num)
+        std_text = std_var.get().strip() if std_var else ''
+        if not std_text:
+            if not messagebox.askyesno('提示',
+                '第 %d 副牌的标准结果尚未录入。\n建议先录入标准结果再填成绩（否则无法判断定约是否正确）。\n\n是否继续？' % board_num):
+                return
+
+        dlg = BoardEntryDialog(self, board_num, current_vals, self.data, table_num, self.standard_input_vars)
+        self.wait_window(dlg)
+        if dlg.result:
+            r = dlg.result
+            pure_contract = ''
+            correct = ''
+            if r.get('contract_input'):
+                parsed = parse_result_string(r['contract_input'])
+                if parsed:
+                    pure_contract = parsed['pure_contract']
+                    std_contracts = []
+                    for part in re.split(r'[,/;]', std_text):
+                        part = part.strip().upper()
+                        if part:
+                            p = parse_result_string(part)
+                            if p:
+                                std_contracts.append(p['pure_contract'])
+                    correct = 1 if pure_contract in std_contracts else 0
+
+            lok_val = r.get('lead_ok')
+            lok_text = {'ok': '✓', 'err': '✗', 'bad_hand': '手外'}.get(lok_val or '', '')
+
+            row_data = self.data['boards'].setdefault(board_num, {}).setdefault('table_rows', {}).setdefault(table_num, {})
+            row_data['actual_score'] = r.get('actual_score', '')
+            row_data['contract_input'] = r.get('contract_input', '')
+            row_data['lead'] = r.get('lead', '')
+            row_data['lead_ok'] = lok_val
+            row_data['remark'] = r.get('remark', '')
+            if correct != '':
+                row_data['contract_correct'] = correct
+
+            sel_tree.item(sel[0], values=(
+                board_num,
+                current_vals[1],
+                r.get('actual_score', ''),
+                r.get('contract_input', ''),
+                pure_contract,
+                correct,
+                r.get('lead', ''),
+                lok_text,
+            ))
+
+            tab_info = self._board_trees.get(board_num)
+            if tab_info:
+                t = tab_info['tree']
+                try:
+                    old = list(t.item(str(table_num), 'values'))
+                    old[3] = r.get('actual_score', '')
+                    old[6] = r.get('contract_input', '')
+                    old[9] = r.get('lead', '')
+                    old[10] = lok_text
+                    t.item(str(table_num), values=tuple(old))
+                except Exception:
+                    pass
+
+    def _save(self):
+        lead_penalty = self.cfg.get('lead_penalty_imp', 1) if self.cfg else 1
+        track_lead = self.cfg.get('track_opening_lead', False) if self.cfg else False
+
+        tables = self.data['tables']
+        boards_data = self.data['boards']
+
+        board_sums = {}
+        for bn in range(1, self.boards_count + 1):
+            board_info = boards_data.get(bn, {})
+            std_score = board_info.get('std_score')
+            table_rows = board_info.get('table_rows', {})
+            board_sums[bn] = {}
+            for tn in range(1, self.tables_count + 1):
+                row = table_rows.get(tn, {})
+                board_sums[bn][tn] = {
+                    'actual_score': row.get('actual_score'),
+                    'contract_input': row.get('contract_input', ''),
+                    'lead': row.get('lead', ''),
+                    'std_score': std_score,
+                }
+                if row.get('skip'):
+                    continue
+                try:
+                    actual = float(row.get('actual_score') or 0)
+                except (ValueError, TypeError):
+                    actual = None
+                if actual is None or std_score is None:
+                    continue
+                score_diff = actual - std_score
+                board_sums[bn][tn]['score_diff'] = score_diff
+                board_sums[bn][tn]['imp'] = calc_imp(score_diff)
+
+        lead_errors_per_table = {tn: {'N': 0, 'S': 0, 'E': 0, 'W': 0} for tn in range(1, self.tables_count + 1)}
+        bad_hand_adj = {tn: [0, 0] for tn in range(1, self.tables_count + 1)}
+        bad_hand_penalties = []
+
+        for bn in range(1, self.boards_count + 1):
+            board_info = boards_data.get(bn, {})
+            table_rows = board_info.get('table_rows', {})
+            for tn in range(1, self.tables_count + 1):
+                row = table_rows.get(tn, {})
+                if row.get('skip'):
+                    continue
+                lok = row.get('lead_ok')
+                if lok == 'err':
+                    ci = row.get('contract_input', '')
+                    decl = ci[0] if ci and ci[0] in 'NESW' else ''
+                    if decl:
+                        lead_pos = lead_seat(decl)
+                        lead_errors_per_table[tn][lead_pos] += 1
+                elif lok == 'bad_hand':
+                    bad_hand_adj[tn][0] -= 1
+                    bad_hand_adj[tn][1] -= 1
+                    bad_hand_penalties.append('桌%d第%d副首引牌张不在首攻人手中，NS-1 EW-1' % (tn, bn))
+
+        try:
+            wb = load_workbook(self.data['path'])
+        except Exception:
+            wb = Workbook()
+
+        for sn in list(wb.sheetnames):
+            ws = wb[sn]
+            if sn == '成绩' or sn.isdigit():
+                wb.remove(ws)
+
+        lok_write_map = {'ok': '正确', 'err': '错误', 'bad_hand': '手外'}
+
+        for bn in range(1, self.boards_count + 1):
+            ws = wb.create_sheet(title=str(bn))
+            ws.cell(1, 1, '桌号')
+            ws.cell(1, 2, '分数')
+            ws.cell(1, 3, '标准分')
+            ws.cell(1, 4, '分差')
+            ws.cell(1, 5, 'IMP')
+            ws.cell(1, 6, '定约')
+            ws.cell(1, 7, '首引')
+            ws.cell(1, 8, '首引检查')
+            board_info = boards_data.get(bn, {})
+            std_score = board_info.get('std_score')
+            std_contract_raw = board_info.get('std_contract_raw', '') or ''
+            if std_contract_raw:
+                ws.cell(1, 6, std_contract_raw)
+            table_rows = board_info.get('table_rows', {})
+            for tn in range(1, self.tables_count + 1):
+                row_data = board_sums[bn][tn]
+                ws.cell(tn + 1, 1, tn)
+                actual = row_data['actual_score']
+                if actual is not None and actual != '':
+                    try:
+                        ws.cell(tn + 1, 2, float(actual))
+                    except (ValueError, TypeError):
+                        ws.cell(tn + 1, 2, actual)
+                if std_score is not None:
+                    ws.cell(tn + 1, 3, std_score)
+                if 'score_diff' in row_data:
+                    ws.cell(tn + 1, 4, row_data['score_diff'])
+                    ws.cell(tn + 1, 5, row_data['imp'])
+                ws.cell(tn + 1, 6, row_data['contract_input'])
+                tr = table_rows.get(tn, {})
+                lok_val = tr.get('lead_ok')
+                lead_val = row_data['lead']
+
+                if lok_val == 'err' and lead_val:
+                    ci_save = row_data.get('contract_input', '')
+                    if ci_save and ci_save[0] in 'NESW':
+                        decl = ci_save[0]
+                        lead_pos = lead_seat(decl)
+                        lead_name = tables[tn - 1].get(
+                            {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[lead_pos], '') or ''
+                        if lead_name:
+                            lead_val = lead_val + ' ' + lead_name
+                ws.cell(tn + 1, 7, lead_val)
+
+                if lok_val in ('err', 'bad_hand') and lead_val:
+                    ws.cell(tn + 1, 7).font = Font(color='FFFF0000')
+
+                if lok_val:
+                    ws.cell(tn + 1, 8, lok_write_map.get(lok_val, ''))
+
+        grade_ws = wb.create_sheet(title='成绩', index=0)
+        headers = ['桌号', '北', '', '南', '', '东', '', '西', '',
+                   '南北IMP', '东西IMP', '南北调整分', '东西调整分',
+                   '南北VP', '东西VP', '完成牌数', '结算副数']
+        for c_idx, h in enumerate(headers, 1):
+            if h:
+                grade_ws.cell(1, c_idx, h)
+
+        pstats_group_size = self.tables_count
+
+        for tn in range(1, self.tables_count + 1):
+            table_info = tables[tn - 1] if tn - 1 < len(tables) else {}
+            ns_adj = table_info.get('ns_adj', 0) or 0
+            ew_adj = table_info.get('ew_adj', 0) or 0
+
+            ns_imp_sum = 0
+            ew_imp_sum = 0
+            completed = 0
+            for bn in range(1, self.boards_count + 1):
+                rd = board_sums[bn][tn]
+                if 'imp' in rd:
+                    ns_imp_sum += rd['imp']
+                    completed += 1
+            ew_imp_sum = -ns_imp_sum
+
+            lead_err = lead_errors_per_table.get(tn, {'N': 0, 'S': 0, 'E': 0, 'W': 0})
+            ns_lead_total = (lead_err.get('N', 0) + lead_err.get('S', 0)) * lead_penalty
+            ew_lead_total = (lead_err.get('E', 0) + lead_err.get('W', 0)) * lead_penalty
+
+            bh = bad_hand_adj.get(tn, [0, 0])
+            total_ns_adj = ns_adj + bh[0]
+            total_ew_adj = ew_adj + bh[1]
+            ns_final = ns_imp_sum + total_ns_adj - ns_lead_total
+            ew_final = ew_imp_sum + total_ew_adj - ew_lead_total
+
+            settle_boards = table_info.get('settle_boards', 4) or 4
+
+            try:
+                ns_vp_val, _ = calc_vp(ns_final, settle_boards)
+                ew_vp_val, _ = calc_vp(ew_final, settle_boards)
+            except Exception:
+                ns_vp_val, ew_vp_val = 0, 0
+
+            r = tn + 1
+            grade_ws.cell(r, 1, tn)
+            grade_ws.cell(r, 2, table_info.get('north', ''))
+            grade_ws.cell(r, 4, table_info.get('south', ''))
+            grade_ws.cell(r, 6, table_info.get('east', ''))
+            grade_ws.cell(r, 8, table_info.get('west', ''))
+            grade_ws.cell(r, 10, ns_final)
+            grade_ws.cell(r, 11, ew_final)
+            grade_ws.cell(r, 12, total_ns_adj)
+            grade_ws.cell(r, 13, total_ew_adj)
+            grade_ws.cell(r, 14, round(ns_vp_val, 2))
+            grade_ws.cell(r, 15, round(ew_vp_val, 2))
+            grade_ws.cell(r, 16, completed)
+            grade_ws.cell(r, 17, settle_boards)
+
+        header_offset = self.tables_count + 2
+        grade_ws.cell(header_offset, 2, '牌手')
+        grade_ws.cell(header_offset, 3, '做庄数')
+        grade_ws.cell(header_offset, 4, '定约正确数')
+        grade_ws.cell(header_offset, 5, '定约正确率')
+        grade_ws.cell(header_offset, 6, '首引错误数')
+
+        positions = ['N', 'S', 'E', 'W']
+        for p_idx, pos in enumerate(positions):
+            for tn in range(1, self.tables_count + 1):
+                table_info = tables[tn - 1] if tn - 1 < len(tables) else {}
+                name = table_info.get({'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[pos], '') or ''
+                if not name:
+                    continue
+
+                declarer_count = 0
+                contract_ok_count = 0
+                for bn in range(1, self.boards_count + 1):
+                    row = boards_data.get(bn, {}).get('table_rows', {}).get(tn, {})
+                    if row.get('skip'):
+                        continue
+                    ci = row.get('contract_input', '')
+                    if ci and ci[0] == pos:
+                        declarer_count += 1
+                        cc = row.get('contract_correct')
+                        if cc in ('正确', 1):
+                            contract_ok_count += 1
+
+                correct_rate = round(contract_ok_count / declarer_count, 4) if declarer_count > 0 else None
+                lead_err = lead_errors_per_table.get(tn, {}).get(pos, 0)
+
+                r = header_offset + 1 + p_idx * pstats_group_size + (tn - 1)
+                grade_ws.cell(r, 2, name)
+                grade_ws.cell(r, 3, declarer_count)
+                grade_ws.cell(r, 4, contract_ok_count)
+                if correct_rate is not None:
+                    grade_ws.cell(r, 5, correct_rate)
+                grade_ws.cell(r, 6, lead_err if lead_err else 0)
+
+        match_path = self.data['path']
+        try:
+            if os.path.exists(match_path):
+                os.remove(match_path)
+            wb.save(match_path)
+        except Exception as e:
+            messagebox.showerror('保存失败', str(e))
+            return
+
+        messagebox.showinfo('保存成功', '已保存到:\n%s' % match_path)
+        self.destroy()
+
+
+class BatchStandardDialog(tk.Toplevel):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.title('批量填充标准结果')
+        self.results = {}
+        self.transient(parent)
+        self.grab_set()
+
+        ttk.Label(self, text='按行输入，格式: 牌号 标准结果\n例如: 1 N1C+1').pack(padx=15, pady=10, anchor='w')
+
+        text_frame = ttk.Frame(self)
+        text_frame.pack(padx=15, pady=5, fill='both', expand=True)
+
+        self.text = tk.Text(text_frame, height=10, width=50)
+        self.text.pack(side='left', fill='both', expand=True)
+        scroll = ttk.Scrollbar(text_frame, orient='vertical', command=self.text.yview)
+        self.text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right', fill='y')
+
+        btn_frame = ttk.Frame(self)
+        btn_frame.pack(pady=15)
+        ttk.Button(btn_frame, text='确定', command=self._ok).pack(side='left', padx=10)
+        ttk.Button(btn_frame, text='取消', command=self.destroy).pack(side='left', padx=10)
+
+    def _ok(self):
+        for line in self.text.get('1.0', 'end').strip().split('\n'):
+            line = line.strip()
+            if not line:
+                continue
+            parts = line.split(None, 1)
+            if len(parts) == 2:
+                try:
+                    board = int(parts[0])
+                    self.results[board] = parts[1]
+                except ValueError:
+                    pass
+        self.destroy()
+
+
+class TableRosterDialog(tk.Toplevel):
+    def __init__(self, parent, project_dir, table_num, existing_data, boards_count):
+        super().__init__(parent)
+        self.title('桌%d - 名单编辑' % table_num)
+        self.result = None
+        self.table_num = table_num
+        self.project_dir = project_dir
+        self.transient(parent)
+        self.grab_set()
+
+        students = self._get_students()
+
+        current = None
+        for t in existing_data.get('tables', []):
+            if t['table_num'] == table_num:
+                current = t
+                break
+
+        ttk.Label(self, text='桌 %d' % table_num, font=('', 12, 'bold')).grid(
+            row=0, column=0, columnspan=4, pady=10)
+
+        self.vars = {}
+        for i, (pos, label) in enumerate([('N', '北 (明手 partner=南)'), ('S', '南'), ('E', '东'), ('W', '西')]):
+            ttk.Label(self, text=label).grid(row=1+i, column=0, padx=10, pady=5, sticky='e')
+            var = tk.StringVar(value=(current or {}).get({'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[pos], '') or '')
+            self.vars[pos] = var
+            cb = ttk.Combobox(self, textvariable=var, values=students, width=20)
+            cb.grid(row=1+i, column=1, columnspan=3, padx=10, pady=5, sticky='w')
+
+        self.three_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(self, text='三人桌（留空空位=明手位置）', variable=self.three_var).grid(
+            row=5, column=0, columnspan=4, padx=10, pady=10, sticky='w')
+
+        ttk.Label(self, text='起始牌号:').grid(row=6, column=0, padx=10, pady=5, sticky='e')
+        self.start_var = tk.StringVar(value='1')
+        ttk.Entry(self, textvariable=self.start_var, width=8).grid(row=6, column=1, sticky='w')
+        ttk.Label(self, text='（三人桌必须填，表示这桌第一副拿到的牌号）', foreground='gray').grid(
+            row=6, column=2, columnspan=2, sticky='w')
+
+        btn_frame = ttk.Frame(self)
+        btn_frame.grid(row=7, column=0, columnspan=4, pady=20)
+        ttk.Button(btn_frame, text='确定', command=self._ok).pack(side='left', padx=10)
+        ttk.Button(btn_frame, text='取消', command=self.destroy).pack(side='left', padx=10)
+
+    def _get_students(self):
+        from . import students as s
+        return [st['name'] for st in s.load_students(self.project_dir) if st.get('active', True)]
+
+    def _ok(self):
+        self.result = {
+            'north': self.vars['N'].get().strip(),
+            'south': self.vars['S'].get().strip(),
+            'east': self.vars['E'].get().strip(),
+            'west': self.vars['W'].get().strip(),
+            'three_person': self.three_var.get(),
+            'start_board': self.start_var.get().strip(),
+        }
+        self.destroy()
+
+
+class BoardEntryDialog(tk.Toplevel):
+    def __init__(self, parent, board_num, current_vals, match_data, table_num, standard_vars):
+        super().__init__(parent)
+        self.title('桌%d - 第 %d 副' % (table_num, board_num))
+        self.result = None
+        self.transient(parent)
+        self.grab_set()
+
+        declarer = current_vals[1] if len(current_vals) > 1 else declarer_by_board(board_num)
+
+        ttk.Label(self, text='牌号: %d  推荐庄家: %s' % (board_num, declarer),
+                  font=('', 11, 'bold')).grid(row=0, column=0, columnspan=3, padx=15, pady=10, sticky='w')
+
+        ttk.Label(self, text='实际得分(NS视角):').grid(row=1, column=0, padx=15, pady=5, sticky='e')
+        self.score_var = tk.StringVar(value=str(current_vals[2] or ''))
+        ttk.Entry(self, textvariable=self.score_var, width=15).grid(row=1, column=1, sticky='w')
+
+        ttk.Label(self, text='定约输入(如 N4H+2):').grid(row=2, column=0, padx=15, pady=5, sticky='e')
+        self.contract_var = tk.StringVar(value=str(current_vals[3] or ''))
+        ttk.Entry(self, textvariable=self.contract_var, width=20).grid(row=2, column=1, sticky='w')
+
+        ttk.Label(self, text='首引牌张:').grid(row=3, column=0, padx=15, pady=5, sticky='e')
+        self.lead_var = tk.StringVar(value=str(current_vals[6] or ''))
+        ttk.Entry(self, textvariable=self.lead_var, width=15).grid(row=3, column=1, sticky='w')
+
+        row_data = match_data['boards'].get(board_num, {}).get('table_rows', {}).get(table_num, {})
+        cur_lok = row_data.get('lead_ok')
+        self.lead_ok_var = tk.StringVar(value=cur_lok or '')
+        lead_row = ttk.Frame(self)
+        lead_row.grid(row=4, column=0, columnspan=3, padx=15, pady=5, sticky='w')
+        ttk.Label(lead_row, text='首引检查:').pack(side='left', padx=(0, 5))
+        for val, label, color in [('', '不检查', 'black'), ('ok', '✓正确', '#008800'),
+                                  ('err', '✗错误', '#cc0000'), ('bad_hand', '手外', '#cc6600')]:
+            rb = ttk.Radiobutton(lead_row, text=label, variable=self.lead_ok_var, value=val)
+            rb.pack(side='left', padx=4)
+
+        ttk.Label(self, text='备注:').grid(row=5, column=0, padx=15, pady=5, sticky='e')
+        self.remark_var = tk.StringVar(value=str(current_vals[7] or ''))
+        ttk.Entry(self, textvariable=self.remark_var, width=30).grid(row=5, column=1, sticky='w')
+
+        std_text = standard_vars.get(board_num, tk.StringVar()).get()
+        ttk.Label(self, text='当前标准结果: %s' % (std_text or '(未录入)'),
+                  foreground='gray').grid(row=6, column=0, columnspan=2, padx=15, pady=10, sticky='w')
+
+        btn_frame = ttk.Frame(self)
+        btn_frame.grid(row=7, column=0, columnspan=3, pady=20)
+        ttk.Button(btn_frame, text='确定', command=self._ok).pack(side='left', padx=10)
+        ttk.Button(btn_frame, text='取消', command=self.destroy).pack(side='left', padx=10)
+
+    def _ok(self):
+        lok = self.lead_ok_var.get().strip() or None
+        self.result = {
+            'actual_score': self.score_var.get().strip(),
+            'contract_input': self.contract_var.get().strip(),
+            'lead': self.lead_var.get().strip(),
+            'lead_ok': lok,
+            'remark': self.remark_var.get().strip(),
+        }
+        self.destroy()

@@ -1,0 +1,174 @@
+import os
+import re
+
+
+SUIT_SYMBOLS = {'S': '♠', 'H': '♥', 'D': '♦', 'C': '♣'}
+DIRS = ['N', 'E', 'S', 'W']
+PARTNER = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}
+
+
+def pbn_path_for_match(project_dir, match_number):
+    pbn_dir = os.path.join(project_dir, '牌型表')
+    if not os.path.isdir(pbn_dir):
+        return None
+    candidates = []
+    for fname in os.listdir(pbn_dir):
+        m = re.match(r'^(\d+)\.pbn$', fname, re.IGNORECASE)
+        if m and int(m.group(1)) == match_number:
+            candidates.append(os.path.join(pbn_dir, fname))
+    if candidates:
+        return sorted(candidates)[0]
+    all_pbn = [os.path.join(pbn_dir, f) for f in os.listdir(pbn_dir)
+               if f.lower().endswith('.pbn')]
+    if all_pbn:
+        return sorted(all_pbn)[0]
+    return None
+
+
+def parse_deal(deal_str):
+    m = re.match(r'([NESW]):(.+)', deal_str.strip())
+    if not m:
+        return None
+    dealer = m.group(1)
+    hands_str = m.group(2)
+    parts = hands_str.split()
+    if len(parts) != 4:
+        return None
+    dirs_in_order = ['N', 'E', 'S', 'W']
+    hands = {}
+    for d, h in zip(dirs_in_order, parts):
+        hands[d] = _parse_hand(h)
+    return {'dealer': dealer, 'hands': hands}
+
+
+def _parse_hand(hand_str):
+    suits = hand_str.split('.')
+    result = {}
+    for suit_code, suit_str in zip(['S', 'H', 'D', 'C'], suits):
+        if suit_str:
+            result[suit_code] = suit_str
+        else:
+            result[suit_code] = ''
+    return result
+
+
+def parse_pbn_file(path):
+    boards = {}
+    if not path or not os.path.exists(path):
+        return boards
+
+    with open(path, 'r', encoding='utf-8', errors='replace') as f:
+        content = f.read()
+
+    current_board = None
+    current_dealer = None
+    current_deal = None
+
+    for line in content.splitlines():
+        line = line.strip()
+
+        m = re.match(r'\[Board\s+"(\d+)"\]', line)
+        if m:
+            if current_board is not None and current_deal:
+                boards[current_board] = {
+                    'board_num': current_board,
+                    'dealer': current_dealer,
+                    'deal': current_deal,
+                }
+            current_board = int(m.group(1))
+            current_dealer = None
+            current_deal = None
+            continue
+
+        m = re.match(r'\[Dealer\s+"([NESW])"\]', line)
+        if m:
+            current_dealer = m.group(1)
+            continue
+
+        m = re.match(r'\[Deal\s+"(.+?)"\]', line)
+        if m:
+            parsed = parse_deal(m.group(1))
+            if parsed:
+                current_deal = parsed
+                if current_dealer is None:
+                    current_dealer = parsed['dealer']
+            continue
+
+    if current_board is not None and current_deal:
+        boards[current_board] = {
+            'board_num': current_board,
+            'dealer': current_dealer,
+            'deal': current_deal,
+        }
+
+    return boards
+
+
+def next_seat(direction):
+    return DIRS[(DIRS.index(direction) + 1) % 4]
+
+
+def lead_seat(declarer):
+    return next_seat(declarer)
+
+
+def render_hand_suit(hand, suit_code):
+    cards = hand.get(suit_code, '')
+    if not cards:
+        return '-'
+    return cards
+
+
+def render_board_text(board_info, declarer=None):
+    if not board_info or not board_info.get('deal'):
+        return '(无牌型数据)'
+
+    dealer = board_info['dealer']
+    deal = board_info['deal']
+    hands = deal['hands']
+
+    if declarer:
+        leader = lead_seat(declarer)
+        dummy = PARTNER[declarer]
+    else:
+        leader = None
+        dummy = None
+
+    lines = []
+    def mark(d):
+        flags = []
+        if d == dealer:
+            flags.append('发')
+        if d == declarer:
+            flags.append('庄')
+        if d == dummy:
+            flags.append('明')
+        if d == leader:
+            flags.append('首')
+        return ''.join(flags) if flags else '  '
+
+    lines.append('          ♠            ♥            ♦            ♣')
+    for pos, d in [('北', 'N'), ('西', 'W'), ('东', 'E'), ('南', 'S')]:
+        h = hands[d]
+        if d == 'N':
+            lines.append(
+                f"  {mark('N')}  {render_hand_suit(h,'S'):12} {render_hand_suit(h,'H'):12} {render_hand_suit(h,'D'):12} {render_hand_suit(h,'C')}"
+            )
+        elif d == 'W':
+            lines.append(
+                f"  {mark('W')}  {render_hand_suit(h,'S'):12} {render_hand_suit(h,'H'):12} {render_hand_suit(h,'D'):12} {render_hand_suit(h,'C')}"
+            )
+        elif d == 'E':
+            lines.append(
+                f"  {mark('E')}  {render_hand_suit(h,'S'):12} {render_hand_suit(h,'H'):12} {render_hand_suit(h,'D'):12} {render_hand_suit(h,'C')}"
+            )
+        elif d == 'S':
+            lines.append(
+                f"  {mark('S')}  {render_hand_suit(h,'S'):12} {render_hand_suit(h,'H'):12} {render_hand_suit(h,'D'):12} {render_hand_suit(h,'C')}"
+            )
+
+    legend = f"标记: 发=发牌人  庄=庄家  明=明手  首=首攻  (发牌人 {dealer})"
+    if declarer:
+        legend += f"  | 庄家 {declarer}  明手 {dummy}  首攻 {leader}"
+    lines.append(legend)
+    return '\n'.join(lines)
