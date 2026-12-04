@@ -706,7 +706,6 @@ class MatchEditorWindow(tk.Toplevel):
             row_data.get('score_diff', '') or '',
             row_data.get('imp', '') or '',
             ci,
-            decl,
             row_data.get('contract_correct', '') or '',
             display_lead,
             lok_text,
