@@ -504,7 +504,7 @@ class MatchEditorWindow(tk.Toplevel):
 
         popup.tk_popup(menu_x, menu_y)
 
-    BOARD_EDITABLE_COLS = {6: 'contract', 9: 'lead'}
+    BOARD_EDITABLE_COLS = {5: 'contract', 7: 'lead'}
 
     def _cancel_pending_lead_ok(self):
         if hasattr(self, '_pending_lead_ok_after') and self._pending_lead_ok_after:
@@ -627,7 +627,7 @@ class MatchEditorWindow(tk.Toplevel):
         if not row_id or not col:
             return 'break'
         col_num = int(col.replace('#', ''))
-        if col_num != 10:
+        if col_num != 9:
             return 'break'
         tn = int(row_id)
 
@@ -1100,9 +1100,13 @@ class MatchEditorWindow(tk.Toplevel):
             dummy = PARTNER[actual_declarer]
             dealer_pbn = pbn_info['dealer']
 
-            info_bar = ttk.Label(board_frame, text='%s   庄家 %s   明手 %s   首攻 %s' % (
-                dealer_text, actual_declarer, dummy, leader
-            ), font=('', 10, 'bold'), foreground='#333')
+            board_data = self.data['boards'].get(board_num, {})
+            std_display = board_data.get('std_contract_full', '') or board_data.get('std_contract_raw', '') or '-'
+            std_score_text = board_data.get('std_score', '')
+            std_score_text = std_score_text if std_score_text != '' else '-'
+            info_bar = ttk.Label(board_frame, text='%s   庄家 %s   明手 %s   首攻 %s    |    标准结果: %s   标准分: %s' % (
+                dealer_text, actual_declarer, dummy, leader, std_display, std_score_text
+            ), font=('', 14, 'bold'), foreground='#222')
             info_bar.pack(anchor='w', pady=(0, 4))
 
             canvas_w, canvas_h = 720, 360
@@ -1189,17 +1193,22 @@ class MatchEditorWindow(tk.Toplevel):
                           'E' == actual_declarer, 'E' == leader,
                           'E' == dummy, 'E' == dealer_pbn)
         else:
-            ttk.Label(board_frame, text='（未找到第 %d 副牌的 pbn 数据）' % board_num,
-                      foreground='gray', font=('', 11)).pack()
+            board_data = self.data['boards'].get(board_num, {})
+            std_display = board_data.get('std_contract_full', '') or board_data.get('std_contract_raw', '') or '-'
+            std_score_text = board_data.get('std_score', '')
+            std_score_text = std_score_text if std_score_text != '' else '-'
+            ttk.Label(board_frame, text='（未找到第 %d 副牌的 pbn 数据）  标准结果: %s   标准分: %s' % (
+                board_num, std_display, std_score_text
+            ), foreground='#888', font=('', 14)).pack()
 
         result_frame = ttk.LabelFrame(frame, text='各桌成绩（横向视角） - 双击行编辑', padding=6)
         result_frame.pack(fill='both', expand=True)
 
-        cols = ('table', 'players', 'score', 'diff', 'imp', 'contract', 'declarer', 'correct', 'lead', 'lead_ok')
+        cols = ('table', 'players', 'score', 'diff', 'imp', 'contract', 'correct', 'lead', 'lead_ok')
         tree = ttk.Treeview(result_frame, columns=cols, show='headings', height=20)
         headings = [('table', '桌号', 55), ('players', '牌手', 110),
                     ('score', '实际分(NS)', 90), ('diff', '分差', 60), ('imp', 'IMP', 60),
-                    ('contract', '定约', 100), ('declarer', '庄家', 55),
+                    ('contract', '定约', 100),
                     ('correct', '正确', 55), ('lead', '首攻', 65), ('lead_ok', '首攻对?', 75)]
         for c, t, w in headings:
             tree.heading(c, text=t)
@@ -1261,7 +1270,6 @@ class MatchEditorWindow(tk.Toplevel):
                 row_data.get('score_diff', '') or '',
                 row_data.get('imp', '') or '',
                 ci,
-                decl,
                 row_data.get('contract_correct', '') or '',
                 display_lead,
                 lok_text,
