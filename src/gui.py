@@ -421,20 +421,18 @@ class SettingsDialog(tk.Toplevel):
         from . import project as p
         cfg = p.load_project_config(project_dir)
 
-        ttk.Checkbutton(self, text='自动按牌号推导庄家方位（关闭后可手动指定）',
-                        variable=tk.BooleanVar(value=cfg.get('auto_declarer_by_board', True))).grid(
-            row=0, column=0, padx=10, pady=10, sticky='w', columnspan=2)
-        
+        ttk.Label(self, text='自动按牌号推导庄家方位（关闭后可手动指定）').grid(
+            row=0, column=0, padx=10, pady=10, sticky='e')
         self.declarer_var = tk.BooleanVar(value=cfg.get('auto_declarer_by_board', True))
+        ttk.Checkbutton(self, variable=self.declarer_var).grid(row=0, column=1, padx=10, pady=10, sticky='w')
 
-        ttk.Checkbutton(self, text='考察首引（开启后需录入首攻是否错误）',
-                        variable=tk.BooleanVar(value=cfg.get('track_opening_lead', False))).grid(
-            row=1, column=0, padx=10, pady=5, sticky='w', columnspan=2)
-        
+        ttk.Label(self, text='考察首引（开启后需录入首攻是否错误）').grid(
+            row=1, column=0, padx=10, pady=5, sticky='e')
         self.lead_var = tk.BooleanVar(value=cfg.get('track_opening_lead', False))
+        ttk.Checkbutton(self, variable=self.lead_var).grid(row=1, column=1, padx=10, pady=5, sticky='w')
 
-        ttk.Label(self, text='（后续可以加更多设置）', foreground='gray').grid(
-            row=2, column=0, columnspan=2, padx=10, pady=20)
+        ttk.Label(self, text='（每场比赛的定约正确加分在成绩汇总 tab 里独立设置）', foreground='gray').grid(
+            row=2, column=0, columnspan=2, padx=10, pady=10)
 
         btn_frame = ttk.Frame(self)
         btn_frame.grid(row=3, column=0, columnspan=2, pady=10)
@@ -461,16 +459,25 @@ class NewMatchDialog(tk.Toplevel):
 
         from . import project as p
         next_num = p.get_next_match_number(project_dir)
+        bonus_val = p.get_last_match_bonus(project_dir)
 
         ttk.Label(self, text='场次编号：').grid(row=0, column=0, padx=10, pady=10, sticky='e')
         self.num_var = tk.IntVar(value=next_num)
         ttk.Entry(self, textvariable=self.num_var, width=10).grid(row=0, column=1, padx=10, pady=10, sticky='w')
 
+        ttk.Label(self, text='定约正确加分：').grid(row=1, column=0, padx=10, pady=5, sticky='e')
+        self.bonus_var = tk.IntVar(value=bonus_val)
+        ttk.Entry(self, textvariable=self.bonus_var, width=10).grid(row=1, column=1, padx=10, pady=5, sticky='w')
+        ttk.Label(self, text='IMP/次', foreground='gray').grid(row=1, column=2, padx=5, pady=5, sticky='w')
+        if bonus_val != 3:
+            ttk.Label(self, text='（从上一场比赛读取）', foreground='blue').grid(
+                row=1, column=3, padx=5, pady=5, sticky='w')
+
         ttk.Label(self, text='（牌数和桌数在编辑界面中动态添加）', foreground='gray').grid(
-            row=1, column=0, columnspan=2, padx=10, pady=5)
+            row=2, column=0, columnspan=4, padx=10, pady=5)
 
         btn_frame = ttk.Frame(self)
-        btn_frame.grid(row=2, column=0, columnspan=2, pady=15)
+        btn_frame.grid(row=3, column=0, columnspan=4, pady=15)
         ttk.Button(btn_frame, text='确定', command=self._ok).pack(side='left', padx=10)
         ttk.Button(btn_frame, text='取消', command=self._cancel).pack(side='left', padx=10)
 
@@ -480,7 +487,12 @@ class NewMatchDialog(tk.Toplevel):
             messagebox.showerror('错误', '场次编号必须大于0')
             return
         from . import project as p
+        from openpyxl import load_workbook
         p.create_match_file(self.project_dir, number, 0, 0)
+        match_path = p.get_match_path(self.project_dir, number)
+        wb = load_workbook(match_path)
+        p.save_match_bonus_to_sheet(wb, self.bonus_var.get())
+        wb.save(match_path)
         if self.on_created:
             self.on_created()
         self.destroy()

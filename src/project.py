@@ -24,7 +24,6 @@ def init_project(project_dir):
     _ensure_dir(project_dir)
     _ensure_dir(os.path.join(project_dir, '成绩'))
     _ensure_dir(os.path.join(project_dir, '牌型表'))
-    _ensure_dir(os.path.join(project_dir, 'pbn'))
     
     config_path = os.path.join(project_dir, PROJECT_CONFIG_FILENAME)
     if not os.path.exists(config_path):
@@ -249,3 +248,56 @@ def extract_students_from_matches(project_dir):
         students_module.save_students(project_dir, existing)
         return added
     return 0
+
+
+def extract_match_bonus(match_path):
+    """从 match Excel 的成绩 sheet 全 sheet 搜索 '定约正确加分: N'，找不到返回 None。
+    同时兼容旧位置（判罚说明区顶部）和新位置（sheet 底部）。"""
+    if not os.path.exists(match_path):
+        return None
+    try:
+        wb = openpyxl.load_workbook(match_path, read_only=True, data_only=True)
+        if '成绩' not in wb.sheetnames:
+            wb.close()
+            return None
+        ws = wb['成绩']
+        for r in range(1, ws.max_row + 1):
+            v = ws.cell(r, 1).value
+            if isinstance(v, str) and v.strip():
+                m = re.match(r'^定约正确加分\s*[:：]\s*(-?\d+)', v.strip())
+                if m:
+                    wb.close()
+                    return int(m.group(1))
+        wb.close()
+    except Exception:
+        pass
+    return None
+
+
+def get_last_match_bonus(project_dir):
+    """返回上一场比赛（match 编号最大）的 bonus。找不到任何 match 或 match 没写 bonus，返回硬编码默认值 3。"""
+    scores_dir = os.path.join(project_dir, '成绩')
+    entries = _scan_match_files(scores_dir)
+    if not entries:
+        return 3
+    entries.sort(key=lambda x: x[1], reverse=True)
+    for prefix, num, fname in entries:
+        path = os.path.join(scores_dir, fname)
+        b = extract_match_bonus(path)
+        if b is not None:
+            return b
+    return 3
+
+
+def save_match_bonus_to_sheet(wb, bonus_value):
+    """向已加载的 match workbook 的成绩 sheet 底部写入 '定约正确加分: N'。
+    会先彻底删除所有旧 bonus 行（从后往前 delete_rows 避免行号错位），确保最终只有底部一个。"""
+    ws = wb['成绩']
+    old_rows = []
+    for r in range(1, ws.max_row + 1):
+        v = ws.cell(r, 1).value
+        if isinstance(v, str) and re.match(r'^定约正确加分\s*[:：]', v.strip()):
+            old_rows.append(r)
+    for r in reversed(old_rows):
+        ws.delete_rows(r)
+    ws.cell(ws.max_row + 1, 1, '定约正确加分: %d' % bonus_value)

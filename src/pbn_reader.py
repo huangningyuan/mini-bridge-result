@@ -34,7 +34,11 @@ def parse_deal(deal_str):
     parts = hands_str.split()
     if len(parts) != 4:
         return None
-    dirs_in_order = ['N', 'E', 'S', 'W']
+    dirs_in_order = [dealer]
+    cur = dealer
+    for _ in range(3):
+        cur = next_seat(cur)
+        dirs_in_order.append(cur)
     hands = {}
     for d, h in zip(dirs_in_order, parts):
         hands[d] = _parse_hand(h)
@@ -110,6 +114,56 @@ def next_seat(direction):
 
 def lead_seat(declarer):
     return next_seat(declarer)
+
+
+def card_suit(card):
+    """从 'DK'、'ST'、'H9' 这种牌张字符串里提取花色字母 (S/H/D/C)。找不到返回 None。"""
+    if not card:
+        return None
+    card = card.strip().upper()
+    if len(card) >= 2 and card[0] in 'SHDC':
+        return card[0]
+    return None
+
+
+def _card_rank(card):
+    """从 'DK'、'ST' 里提取点数字符 (2-9, T, J, Q, K, A)。"""
+    if not card:
+        return None
+    card = card.strip().upper()
+    if len(card) >= 2 and card[0] in 'SHDC':
+        return card[1:]
+    return None
+
+
+def _hand_has_card(hand, suit_code, rank):
+    """检查某手牌某花色是否包含指定点数。hand = {'S':'KQ', 'H':'A', ...}，rank = 'K'/'T'/'3'。"""
+    if not hand or not suit_code or not rank:
+        return False
+    suit_str = hand.get(suit_code, '') or ''
+    if not suit_str:
+        return False
+    return rank in suit_str
+
+
+def is_lead_out_of_hand(board_info, declarer, lead_card):
+    """检测首引牌张是否不在理论首攻人手中（bad_hand）。
+    返回 True = 手外（方位错或牌张不在手中），False = 在首攻人手里，None = 无法判断。
+    """
+    if not board_info or not board_info.get('deal'):
+        return None
+    if not declarer or declarer not in 'NESW':
+        return None
+    suit = card_suit(lead_card)
+    rank = _card_rank(lead_card)
+    if not suit or not rank:
+        return None
+    leader = lead_seat(declarer)
+    hands = board_info['deal']['hands']
+    leader_hand = hands.get(leader, {})
+    if not leader_hand:
+        return None
+    return not _hand_has_card(leader_hand, suit, rank)
 
 
 def render_hand_suit(hand, suit_code):
