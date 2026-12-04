@@ -827,9 +827,10 @@ class MatchEditorWindow(tk.Toplevel):
 
         for i in range(1, self.boards_count + 1):
             default_declarer = declarer_by_board(i)
-            existing = self.data['boards'].get(i, {}).get('std_contract_raw', '')
+            board_data = self.data['boards'].get(i, {})
+            inferred_input = board_data.get('std_contract_full', '') or board_data.get('std_contract_raw', '')
 
-            input_var = tk.StringVar(value=str(existing) if existing else '')
+            input_var = tk.StringVar(value=str(inferred_input) if inferred_input else '')
             self.standard_input_vars[i] = input_var
 
             row_idx = i - 1
@@ -843,7 +844,7 @@ class MatchEditorWindow(tk.Toplevel):
             ), tags=(tag,))
 
             input_var.trace_add('write', lambda *a, b=i: self._on_standard_input(b))
-            tree.set(item, 'input', str(existing) if existing else '')
+            tree.set(item, 'input', str(inferred_input) if inferred_input else '')
             self._standard_items[i] = item
 
             self._update_standard_row(i)
