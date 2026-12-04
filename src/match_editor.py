@@ -872,9 +872,19 @@ class MatchEditorWindow(tk.Toplevel):
         if not item:
             return
 
+        board_data = self.data['boards'].get(board_num, {})
+        inferred_full = board_data.get('std_contract_full', '')
+        inferred_score = board_data.get('std_score', '')
+
         if not text:
-            self.standard_tree.set(item, 'pure_contract', '')
-            self.standard_tree.set(item, 'score', '')
+            if inferred_full:
+                self.standard_tree.set(item, 'pure_contract', inferred_full)
+            else:
+                self.standard_tree.set(item, 'pure_contract', '')
+            if inferred_score != '' and inferred_score is not None:
+                self.standard_tree.set(item, 'score', str(inferred_score))
+            else:
+                self.standard_tree.set(item, 'score', '')
             return
 
         contracts = []
