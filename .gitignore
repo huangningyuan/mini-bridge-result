@@ -17,4 +17,5 @@ node_modules/
 dist/
 build/
 .env
-.env.local
+.env.local__pycache__/
+*.pyc
