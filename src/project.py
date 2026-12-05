@@ -19,6 +19,11 @@ def _ensure_dir(path):
         os.makedirs(path)
 
 
+def _default_score_summary_filename(project_dir):
+    folder_name = os.path.basename(os.path.normpath(project_dir))
+    return '%s比赛成绩.xlsx' % folder_name
+
+
 def init_project(project_dir):
     """Initialize a new project directory structure."""
     _ensure_dir(project_dir)
@@ -32,6 +37,7 @@ def init_project(project_dir):
             'track_opening_lead': False,
             'lead_penalty_imp': 1,
             'last_match_number': 0,
+            'score_summary_filename': _default_score_summary_filename(project_dir),
         }
         with open(config_path, 'w', encoding='utf-8') as f:
             json.dump(config, f, ensure_ascii=False, indent=2)
@@ -80,6 +86,12 @@ def get_match_path(project_dir, match_number):
         if num == match_number:
             return os.path.join(scores_dir, fname)
     return default_path
+
+
+def get_score_summary_path(project_dir):
+    cfg = load_project_config(project_dir)
+    filename = cfg.get('score_summary_filename', _default_score_summary_filename(project_dir))
+    return os.path.join(project_dir, '成绩', filename)
 
 
 def get_next_match_number(project_dir):
