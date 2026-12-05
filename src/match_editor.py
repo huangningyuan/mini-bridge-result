@@ -199,6 +199,8 @@ def load_match_data(project_dir, match_number):
                     'south': south,
                     'east': east,
                     'west': west,
+                    'ns_vp': orig_ns_vp,
+                    'ew_vp': orig_ew_vp,
                     'ns_adj': 0,
                     'ew_adj': 0,
                     'completed': done_boards or 0,
