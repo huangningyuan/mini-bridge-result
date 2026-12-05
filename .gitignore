@@ -20,4 +20,5 @@ build/
 .env.local
 __pycache__/
 *.pyc
+*.spec
 project.json

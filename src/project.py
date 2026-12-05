@@ -38,6 +38,7 @@ def init_project(project_dir):
             'lead_penalty_imp': 1,
             'last_match_number': 0,
             'score_summary_filename': _default_score_summary_filename(project_dir),
+            'hw_total_boards': 8,
         }
         with open(config_path, 'w', encoding='utf-8') as f:
             json.dump(config, f, ensure_ascii=False, indent=2)

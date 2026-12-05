@@ -62,6 +62,9 @@ def sync_score_summary(project_dir):
         wb.create_sheet('课堂打牌')
         wb.create_sheet('定约选择')
         wb.create_sheet('首引')
+        wb.create_sheet('课后练习')
+        wb.create_sheet('课后练习完成')
+        _init_homework_sheets(wb)
         wb.save(str(summary_path))
 
     all_data = _collect_all_match_data(project_dir)
@@ -116,6 +119,473 @@ def _prune_extra_match_cols(ws, match_nums, header_row=1):
                 pass
     for c in sorted(cols_to_delete, reverse=True):
         ws.delete_cols(c)
+
+
+def _init_homework_sheets(wb):
+    for name, last_col_header in [('课后练习', '正分次数'), ('课后练习完成', None)]:
+        ws = wb[name]
+        if name == '课后练习':
+            ws.cell(1, 1, '姓名')
+            ws.cell(1, 2, '总分')
+            ws.cell(1, 3, last_col_header)
+        else:
+            ws.cell(1, 1, '姓名')
+            ws.cell(1, 2, '总分')
+
+
+def _ensure_homework_sheets(wb):
+    if '课后练习' not in wb.sheetnames:
+        wb.create_sheet('课后练习')
+    if '课后练习完成' not in wb.sheetnames:
+        wb.create_sheet('课后练习完成')
+
+    ws1 = wb['课后练习']
+    cur = ws1.cell(1, 1).value
+    if cur is None or str(cur).strip() in ('列1', ''):
+        ws1.cell(1, 1, '姓名')
+    cur = ws1.cell(1, 2).value
+    if cur is None or str(cur).strip() in ('列2', ''):
+        ws1.cell(1, 2, '总分')
+
+    ws2 = wb['课后练习完成']
+    cur = ws2.cell(1, 1).value
+    if cur is None or str(cur).strip() in ('列1', ''):
+        ws2.cell(1, 1, '姓名')
+    cur = ws2.cell(1, 2).value
+    if cur is None or str(cur).strip() in ('列2', ''):
+        ws2.cell(1, 2, '总分')
+
+
+def _ensure_homework_column(ws, hw_num, header_row=1, skip_cols=2):
+    for c in range(1, ws.max_column + 1):
+        h = ws.cell(header_row, c).value
+        if h is not None:
+            try:
+                if int(h) == hw_num:
+                    return c
+            except (ValueError, TypeError):
+                pass
+    new_col = max(ws.max_column, skip_cols) + 1
+    ws.cell(header_row, new_col, hw_num)
+    return new_col
+
+
+def parse_homework_file(xls_path):
+    import xlrd
+
+    wb = xlrd.open_workbook(xls_path)
+    sh = wb.sheet_by_index(0)
+
+    students = []
+    has_nonzero_result = False
+
+    for r in range(1, sh.nrows):
+        nickname = str(sh.cell_value(r, 0)).strip()
+        student_name = str(sh.cell_value(r, 1)).strip()
+        class_name = str(sh.cell_value(r, 2)).strip()
+        done_boards = sh.cell_value(r, 3)
+        good_reviews = sh.cell_value(r, 4)
+        result = sh.cell_value(r, 5)
+
+        if not class_name:
+            continue
+
+        try:
+            done_boards = int(float(done_boards)) if done_boards else 0
+        except (ValueError, TypeError):
+            done_boards = 0
+
+        try:
+            good_reviews = int(float(good_reviews)) if good_reviews else 0
+        except (ValueError, TypeError):
+            good_reviews = 0
+
+        try:
+            result = float(result) if result != '' else 0
+        except (ValueError, TypeError):
+            result = 0
+
+        if result != 0:
+            has_nonzero_result = True
+
+        students.append({
+            'name': class_name,
+            'done_boards': done_boards,
+            'good_reviews': good_reviews,
+            'result': result,
+        })
+
+    mode = 'competition' if has_nonzero_result else 'goal'
+
+    if mode == 'competition':
+        positive = [(s['result'], i) for i, s in enumerate(students) if s['result'] > 0]
+        positive.sort(key=lambda x: x[0], reverse=True)
+        for rank, (_, idx) in enumerate(positive):
+            if rank == 0:
+                students[idx]['points'] = 3
+            elif rank == 1:
+                students[idx]['points'] = 2
+            else:
+                students[idx]['points'] = 1
+        for s in students:
+            if 'points' not in s:
+                s['points'] = 0
+    else:
+        for s in students:
+            if s['done_boards'] > 0 and s['good_reviews'] >= s['done_boards'] * 2:
+                s['points'] = 1
+            else:
+                s['points'] = 0
+
+    return mode, students
+
+
+def import_homework_to_summary(project_dir, xls_path, homework_num, total_boards):
+    from openpyxl import load_workbook as _load
+
+    mode, students = parse_homework_file(xls_path)
+    summary_path = Path(get_score_summary_path(project_dir))
+
+    if not summary_path.exists():
+        raise FileNotFoundError('汇总表不存在，请先同步比赛数据')
+
+    wb = _load(str(summary_path))
+    _ensure_homework_sheets(wb)
+
+    _write_homework_points(wb, homework_num, students)
+    _write_homework_completion(wb, homework_num, students, total_boards)
+
+    for name in ['课后练习', '课后练习完成']:
+        apply_summary_format(wb[name], name)
+
+    wb.save(str(summary_path))
+    wb.close()
+
+    return mode, len(students)
+
+
+def remove_homework_from_summary(project_dir, homework_num):
+    from openpyxl import load_workbook as _load
+
+    summary_path = Path(get_score_summary_path(project_dir))
+
+    if not summary_path.exists():
+        raise FileNotFoundError('汇总表不存在')
+
+    wb = _load(str(summary_path))
+    _ensure_homework_sheets(wb)
+
+    for sheet_name in ['课后练习', '课后练习完成']:
+        ws = wb[sheet_name]
+        header_row = 1
+        hw_col = None
+        for c in range(1, ws.max_column + 1):
+            h = ws.cell(header_row, c).value
+            if h is not None:
+                try:
+                    if int(h) == homework_num:
+                        hw_col = c
+                        break
+                except (ValueError, TypeError):
+                    continue
+        if hw_col is None:
+            continue
+
+        finish_row = None
+        for r in range(2, ws.max_row + 1):
+            v = ws.cell(r, 1).value
+            if v and str(v).strip() == '完成人数':
+                finish_row = r
+                break
+
+        end_row = finish_row if finish_row else ws.max_row
+        for r in range(2, end_row + 1):
+            ws.cell(r, hw_col).value = None
+
+    _recalc_homework_points_summary(wb)
+    _recalc_homework_completion_summary(wb)
+
+    for name in ['课后练习', '课后练习完成']:
+        apply_summary_format(wb[name], name)
+
+    wb.save(str(summary_path))
+    wb.close()
+
+
+def _recalc_homework_points_summary(wb):
+    ws = wb['课后练习']
+    name_col = 1
+    total_col = 2
+    header_row = 1
+
+    last_col = None
+    for c in range(1, ws.max_column + 1):
+        if ws.cell(header_row, c).value == '正分次数':
+            last_col = c
+            break
+
+    student_end = ws.max_row
+    for r in range(2, ws.max_row + 1):
+        v = ws.cell(r, name_col).value
+        if v and str(v).strip() == '完成人数':
+            student_end = r - 1
+            break
+
+    for r in range(2, student_end + 1):
+        name = ws.cell(r, name_col).value
+        if not name:
+            continue
+        total_val = 0
+        positive_count = 0
+        for c in range(3, ws.max_column + 1):
+            h = ws.cell(header_row, c).value
+            if h is None:
+                continue
+            try:
+                col_num = int(h)
+            except (ValueError, TypeError):
+                continue
+            if c == last_col:
+                continue
+            v = ws.cell(r, c).value
+            if v is not None:
+                try:
+                    iv = int(v)
+                    total_val += iv
+                    if iv > 0:
+                        positive_count += 1
+                except (ValueError, TypeError):
+                    pass
+        ws.cell(r, total_col, total_val)
+        if last_col:
+            ws.cell(r, last_col, positive_count)
+
+    _sort_data_rows(ws, header_row, student_end, total_col, reverse=True)
+
+
+def _recalc_homework_completion_summary(wb):
+    ws = wb['课后练习完成']
+    name_col = 1
+    total_col = 2
+    header_row = 1
+
+    finish_row = None
+    for r in range(2, ws.max_row + 1):
+        v = ws.cell(r, name_col).value
+        if v and str(v).strip() == '完成人数':
+            finish_row = r
+            break
+    if finish_row is None:
+        finish_row = ws.max_row + 1
+        ws.cell(finish_row, name_col, '完成人数')
+
+    total_boards = None
+    hw_total_boards_path = None
+    for r in range(1, ws.max_row + 1):
+        for c in range(3, ws.max_column + 1):
+            v = ws.cell(r, c).value
+            if v is not None and finish_row != r:
+                try:
+                    iv = int(v)
+                    if 4 <= iv <= 16:
+                        total_boards = iv
+                        break
+                except (ValueError, TypeError):
+                    pass
+        if total_boards:
+            break
+    if total_boards is None:
+        total_boards = 8
+
+    completion_count = {}
+    for c in range(3, ws.max_column + 1):
+        h = ws.cell(header_row, c).value
+        if h is None:
+            continue
+        try:
+            col_num = int(h)
+        except (ValueError, TypeError):
+            continue
+        cnt = 0
+        for r in range(2, finish_row):
+            v = ws.cell(r, c).value
+            if v is not None:
+                try:
+                    if int(v) == total_boards:
+                        cnt += 1
+                except (ValueError, TypeError):
+                    pass
+        completion_count[col_num] = cnt
+
+    for r in range(2, finish_row):
+        name = ws.cell(r, name_col).value
+        if not name:
+            continue
+        total_val = 0
+        for c in range(3, ws.max_column + 1):
+            h = ws.cell(header_row, c).value
+            if h is None:
+                continue
+            try:
+                col_num = int(h)
+            except (ValueError, TypeError):
+                continue
+            v = ws.cell(r, c).value
+            if v is not None:
+                try:
+                    if int(v) == total_boards:
+                        total_val += 1
+                except (ValueError, TypeError):
+                    pass
+        ws.cell(r, total_col, total_val)
+
+    for c in range(3, ws.max_column + 1):
+        h = ws.cell(header_row, c).value
+        if h is None:
+            continue
+        try:
+            col_num = int(h)
+        except (ValueError, TypeError):
+            continue
+        ws.cell(finish_row, c, completion_count.get(col_num, 0))
+
+    _sort_data_rows(ws, header_row, finish_row - 1, total_col, reverse=True)
+
+
+def _write_homework_points(wb, hw_num, students):
+    ws = wb['课后练习']
+    name_col = 1
+    total_col = 2
+    last_col_header = '正分次数'
+    header_row = 1
+
+    last_col = None
+    for c in range(1, ws.max_column + 1):
+        if ws.cell(header_row, c).value == last_col_header:
+            last_col = c
+            break
+    if last_col is None:
+        last_col = ws.max_column + 1
+        ws.cell(header_row, last_col, last_col_header)
+
+    hw_col = _ensure_homework_column(ws, hw_num, header_row, skip_cols=2)
+
+    name_to_row = {}
+    for r in range(2, ws.max_row + 1):
+        name = ws.cell(r, name_col).value
+        if name and str(name).strip():
+            name_to_row[str(name).strip()] = r
+
+    for s in students:
+        name = s['name']
+        if name in name_to_row:
+            r = name_to_row[name]
+        else:
+            r = ws.max_row + 1
+            ws.cell(r, name_col, name)
+            name_to_row[name] = r
+        if s['points'] > 0:
+            ws.cell(r, hw_col, s['points'])
+        else:
+            ws.cell(r, hw_col).value = None
+
+    for name, r in name_to_row.items():
+        total_val = 0
+        positive_count = 0
+        for c in range(3, ws.max_column + 1):
+            h = ws.cell(header_row, c).value
+            if h is None:
+                continue
+            try:
+                col_num = int(h)
+            except (ValueError, TypeError):
+                continue
+            if c == last_col:
+                continue
+            v = ws.cell(r, c).value
+            if v is not None:
+                try:
+                    iv = int(v)
+                    total_val += iv
+                    if iv > 0:
+                        positive_count += 1
+                except (ValueError, TypeError):
+                    pass
+        ws.cell(r, total_col, total_val)
+        ws.cell(r, last_col, positive_count)
+
+    _sort_data_rows(ws, header_row, ws.max_row, total_col, reverse=True)
+
+
+def _write_homework_completion(wb, hw_num, students, total_boards):
+    ws = wb['课后练习完成']
+    name_col = 1
+    total_col = 2
+    header_row = 1
+
+    hw_col = _ensure_homework_column(ws, hw_num, header_row, skip_cols=2)
+
+    name_to_row = {}
+    for r in range(2, ws.max_row + 1):
+        name = ws.cell(r, name_col).value
+        if name and str(name).strip():
+            name_to_row[str(name).strip()] = r
+
+    for s in students:
+        name = s['name']
+        if name in name_to_row:
+            r = name_to_row[name]
+        else:
+            r = ws.max_row + 1
+            ws.cell(r, name_col, name)
+            name_to_row[name] = r
+        if s['done_boards'] > 0:
+            ws.cell(r, hw_col, s['done_boards'])
+        else:
+            ws.cell(r, hw_col).value = None
+
+    completion_count = 0
+    for name, r in name_to_row.items():
+        total_val = 0
+        for c in range(3, ws.max_column + 1):
+            h = ws.cell(header_row, c).value
+            if h is None:
+                continue
+            try:
+                col_num = int(h)
+            except (ValueError, TypeError):
+                continue
+            v = ws.cell(r, c).value
+            if v is not None:
+                try:
+                    iv = int(v)
+                    if iv == total_boards:
+                        total_val += 1
+                except (ValueError, TypeError):
+                    pass
+        ws.cell(r, total_col, total_val)
+
+        cur_v = ws.cell(r, hw_col).value
+        if cur_v is not None:
+            try:
+                if int(cur_v) == total_boards:
+                    completion_count += 1
+            except (ValueError, TypeError):
+                pass
+
+    finish_row = None
+    for r in range(2, ws.max_row + 1):
+        v = ws.cell(r, name_col).value
+        if v and str(v).strip() == '完成人数':
+            finish_row = r
+            break
+    if finish_row is None:
+        finish_row = ws.max_row + 1
+        ws.cell(finish_row, name_col, '完成人数')
+
+    ws.cell(finish_row, hw_col, completion_count)
+
+    _sort_data_rows(ws, header_row, finish_row - 1, total_col, reverse=True)
 
 
 def _find_student_end_row(ws, name_col=1):

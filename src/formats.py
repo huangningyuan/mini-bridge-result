@@ -8,6 +8,8 @@ SUMMARY_SHEET_FORMATS = {
     '课堂打牌': {'font_size': 32},
     '定约选择': {'font_size': 18},
     '首引': {'font_size': 18},
+    '课后练习': {'font_size': 18},
+    '课后练习完成': {'font_size': 18},
 }
 
 

@@ -3,6 +3,12 @@ import json
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
+try:
+    from tkinterdnd2 import DND_FILES
+    _HAS_DND = True
+except ImportError:
+    _HAS_DND = False
+
 GLOBAL_CONFIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data')
 GLOBAL_CONFIG_FILE = os.path.join(GLOBAL_CONFIG_DIR, 'global_config.json')
 
@@ -27,6 +33,15 @@ def add_recent_project(path):
     cfg['recent_projects'] = recents[:10]
     save_global_config(cfg)
 
+def get_recent_hw_dir():
+    cfg = load_global_config()
+    return cfg.get('recent_hw_dir', '')
+
+def set_recent_hw_dir(d):
+    cfg = load_global_config()
+    cfg['recent_hw_dir'] = d
+    save_global_config(cfg)
+
 from .gui_dialogs import NewProjectDialog, StudentManageDialog, SettingsDialog, NewMatchDialog
 from .gui_project import ProjectWindow
 class MainWindow(tk.Tk):
@@ -35,8 +50,18 @@ class MainWindow(tk.Tk):
         self.title('迷你桥牌课堂成绩管理')
         self.geometry('900x650')
         self.current_project = None
+        if _HAS_DND:
+            self._init_dnd()
         self._build_ui()
         self._refresh_recent()
+
+    def _init_dnd(self):
+        try:
+            from tkinterdnd2 import DND_FILES
+            self.tk.call('package', 'require', 'tkdnd')
+            self.drop_target_register(DND_FILES)
+        except Exception:
+            pass
 
     def _build_ui(self):
         top = ttk.Frame(self, padding=10)
