@@ -17,6 +17,7 @@ node_modules/
 dist/
 build/
 .env
-.env.local__pycache__/
+.env.local
+__pycache__/
 *.pyc
 project.json

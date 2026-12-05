@@ -14,6 +14,14 @@ from .formats import (
 DIRS = ['N', 'E', 'S', 'W']
 PARTNER = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}
 
+
+def _pinyin_key(name):
+    try:
+        from pypinyin import lazy_pinyin
+        return ''.join(lazy_pinyin(name))
+    except Exception:
+        return name
+
 from .contract import calc_score, calc_imp, score_to_trick_diff, format_result_string
 from .project import get_match_path, load_project_config
 from .pbn_reader import lead_seat
@@ -2492,6 +2500,8 @@ class BatchStandardDialog(tk.Toplevel):
 
 
 class TableRosterDialog(tk.Toplevel):
+    PARTNER_MAP = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}
+
     def __init__(self, parent, project_dir, table_num, existing_data, boards_count):
         super().__init__(parent)
         self.title('桌%d - 名单编辑' % table_num)
@@ -2501,7 +2511,8 @@ class TableRosterDialog(tk.Toplevel):
         self.transient(parent)
         self.grab_set()
 
-        students = self._get_students()
+        self.all_students = self._get_students()
+        self.active_partners = self._load_active_partners()
 
         current = None
         for t in existing_data.get('tables', []):
@@ -2512,13 +2523,22 @@ class TableRosterDialog(tk.Toplevel):
         ttk.Label(self, text='桌 %d' % table_num, font=('', 12, 'bold')).grid(
             row=0, column=0, columnspan=4, pady=10)
 
+        pos_labels = [('N', '北'), ('S', '南'), ('E', '东'), ('W', '西')]
+        field_map = {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}
+
         self.vars = {}
-        for i, (pos, label) in enumerate([('N', '北 (明手 partner=南)'), ('S', '南'), ('E', '东'), ('W', '西')]):
+        self.cbs = {}
+        for i, (pos, label) in enumerate(pos_labels):
             ttk.Label(self, text=label).grid(row=1+i, column=0, padx=10, pady=5, sticky='e')
-            var = tk.StringVar(value=(current or {}).get({'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[pos], '') or '')
+            initial = (current or {}).get(field_map[pos], '') or ''
+            var = tk.StringVar(value=initial)
             self.vars[pos] = var
-            cb = ttk.Combobox(self, textvariable=var, values=students, width=20)
+            cb = ttk.Combobox(self, textvariable=var, width=20)
             cb.grid(row=1+i, column=1, columnspan=3, padx=10, pady=5, sticky='w')
+            self.cbs[pos] = cb
+            var.trace_add('write', lambda *_: self._refresh_all_values())
+
+        self._refresh_all_values()
 
         self.three_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(self, text='三人桌（留空空位=明手位置）', variable=self.three_var).grid(
@@ -2537,7 +2557,63 @@ class TableRosterDialog(tk.Toplevel):
 
     def _get_students(self):
         from . import students as s
-        return [st['name'] for st in s.load_students(self.project_dir) if st.get('active', True)]
+        names = [st['name'] for st in s.load_students(self.project_dir) if st.get('active', True)]
+        names.sort(key=_pinyin_key)
+        return names
+
+    def _load_active_partners(self):
+        from .project import get_score_summary_path
+        import os as _os
+        path = get_score_summary_path(self.project_dir)
+        if not _os.path.exists(path):
+            return {}
+        try:
+            from openpyxl import load_workbook
+            wb = load_workbook(path, read_only=True, data_only=True)
+            if '课堂打牌' not in wb.sheetnames:
+                wb.close()
+                return {}
+            ws = wb['课堂打牌']
+            partners = {}
+            for r in ws.iter_rows(min_row=2, values_only=True):
+                p1, p2, avg = r[1], r[2], r[3]
+                if p1 and p2 and avg is not None:
+                    partners.setdefault(str(p1), str(p2))
+                    partners.setdefault(str(p2), str(p1))
+            wb.close()
+            return partners
+        except Exception:
+            return {}
+
+    def _refresh_all_values(self):
+        for pos in ('N', 'S', 'E', 'W'):
+            current_val = self.vars[pos].get().strip()
+            options = self._build_options(pos)
+            if current_val and current_val not in options:
+                options = [current_val] + options
+            self.cbs[pos]['values'] = options
+
+    def _build_options(self, pos):
+        others = []
+        for other_pos in ('N', 'S', 'E', 'W'):
+            if other_pos != pos:
+                v = self.vars[other_pos].get().strip()
+                if v:
+                    others.append(v)
+        other_set = set(others)
+
+        partner_pos = self.PARTNER_MAP[pos]
+        partner_val = self.vars[partner_pos].get().strip()
+
+        options = []
+        if partner_val and partner_val in self.active_partners:
+            suggested = self.active_partners[partner_val]
+            if suggested not in other_set and suggested != self.vars[pos].get().strip():
+                options.append(suggested)
+
+        remaining = [s for s in self.all_students if s not in other_set and s not in options]
+        options.extend(remaining)
+        return [''] + options
 
     def _ok(self):
         self.result = {
