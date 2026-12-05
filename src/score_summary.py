@@ -75,6 +75,7 @@ def sync_score_summary(project_dir):
 
     for name in ['课堂打牌', '定约选择', '首引']:
         ws = wb[name]
+        _prune_extra_match_cols(ws, match_nums)
         apply_summary_format(ws, name)
 
     wb.save(str(summary_path))
@@ -99,6 +100,22 @@ def _ensure_match_columns(ws, match_nums, header_row=1):
             existing[mn] = new_col
 
     return existing
+
+
+def _prune_extra_match_cols(ws, match_nums, header_row=1):
+    keep = set(match_nums)
+    cols_to_delete = []
+    for c in range(ws.max_column, 0, -1):
+        h = ws.cell(header_row, c).value
+        if h is not None:
+            try:
+                n = int(h)
+                if n not in keep:
+                    cols_to_delete.append(c)
+            except (ValueError, TypeError):
+                pass
+    for c in sorted(cols_to_delete, reverse=True):
+        ws.delete_cols(c)
 
 
 def _find_student_end_row(ws, name_col=1):
@@ -173,7 +190,7 @@ def _sync_table_play(wb, all_data, match_nums):
         vps_map = pair_vps.get(key, {})
         for mn in match_nums:
             col = match_col_map[mn]
-            ws.cell(r, col, vps_map.get(mn))
+            ws.cell(r, col).value = vps_map.get(mn)
 
         count = len(vps_map)
         ws.cell(r, partner_count_col, count)
@@ -240,7 +257,7 @@ def _sync_contract_rate(wb, all_data, match_nums):
         rates_map = student_rates.get(name, {})
         for mn in match_nums:
             col = match_col_map[mn]
-            ws.cell(r, col, rates_map.get(mn))
+            ws.cell(r, col).value = rates_map.get(mn)
 
         vals = list(rates_map.values())
         avg_val = round(sum(vals) / len(vals), 4) if vals else None
@@ -301,7 +318,7 @@ def _sync_lead_errors(wb, all_data, match_nums):
         errors_map = student_errors.get(name, {})
         for mn in match_nums:
             col = match_col_map[mn]
-            ws.cell(r, col, errors_map.get(mn))
+            ws.cell(r, col).value = errors_map.get(mn)
 
         total_val = sum(errors_map.values()) if errors_map else None
         ws.cell(r, total_col, total_val)
@@ -322,5 +339,5 @@ def _sync_lead_errors(wb, all_data, match_nums):
                     has = True
                 except (ValueError, TypeError):
                     pass
-        ws.cell(total_r, col, s if has else None)
+        ws.cell(total_r, col).value = s if has else None
     ws.cell(total_r, name_col, '总计')

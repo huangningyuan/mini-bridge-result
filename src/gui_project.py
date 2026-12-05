@@ -266,7 +266,7 @@ class ProjectWindow(tk.Toplevel):
                 wb.close()
                 return
             new_avg = round(sum(vp_vals) / len(vp_vals), 2)
-            ws.cell(excel_row, 4, new_avg)
+            ws.cell(excel_row, 4).value = new_avg
         else:
             ws.cell(excel_row, 4).value = None
 
@@ -309,7 +309,7 @@ class ProjectWindow(tk.Toplevel):
 
         for i, (_, row_vals) in enumerate(data_rows):
             for c, v in enumerate(row_vals, 1):
-                ws.cell(header_row + 1 + i, c, v)
+                ws.cell(header_row + 1 + i, c).value = v
 
         rank = 1
         for r in range(header_row + 1, header_row + 1 + len(data_rows)):
