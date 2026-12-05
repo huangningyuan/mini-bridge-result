@@ -33,6 +33,26 @@ def _collect_all_match_data(project_dir):
     return collected
 
 
+def _sort_data_rows(ws, header_row, data_end_row, sort_col, reverse=True):
+    rows = []
+    max_col = ws.max_column
+    for r in range(header_row + 1, data_end_row + 1):
+        row_vals = [ws.cell(r, c).value for c in range(1, max_col + 1)]
+        raw = ws.cell(r, sort_col).value
+        try:
+            key = float(raw) if raw is not None else (float('-inf') if reverse else float('inf'))
+        except (ValueError, TypeError):
+            key = float('-inf') if reverse else float('inf')
+        rows.append((key, row_vals))
+
+    rows.sort(key=lambda x: x[0], reverse=reverse)
+
+    for i, (_, row_vals) in enumerate(rows):
+        r = header_row + 1 + i
+        for c, v in enumerate(row_vals, 1):
+            ws.cell(r, c, v)
+
+
 def sync_score_summary(project_dir):
     summary_path = Path(get_score_summary_path(project_dir))
 
@@ -166,25 +186,22 @@ def _sync_table_play(wb, all_data, match_nums):
         avg_val = round(sum(vps_map.values()) / count, 2) if count > 0 else None
         ws.cell(r, avg_col, avg_val)
 
-    eligible = []
-    for key, r in pairs.items():
         if key in user_excluded:
+            ws.cell(r, avg_col, None)
+            ws.cell(r, rank_col, None)
             continue
+
+    pair_max_row = max(pairs.values()) if pairs else header_row
+    _sort_data_rows(ws, header_row, pair_max_row, avg_col, reverse=True)
+
+    rank = 1
+    for r in range(header_row + 1, pair_max_row + 1):
         avg_val = ws.cell(r, avg_col).value
-        if avg_val is None:
-            continue
-        try:
-            eligible.append((r, float(avg_val)))
-        except (ValueError, TypeError):
-            continue
-
-    eligible.sort(key=lambda x: -x[1])
-    for rank, (r, _) in enumerate(eligible, 1):
-        ws.cell(r, rank_col, rank)
-
-    for k in user_excluded:
-        if k in pairs:
-            ws.cell(pairs[k], rank_col, None)
+        if avg_val is not None:
+            ws.cell(r, rank_col, rank)
+            rank += 1
+        else:
+            ws.cell(r, rank_col, None)
 
 
 def _sync_contract_rate(wb, all_data, match_nums):
@@ -229,7 +246,10 @@ def _sync_contract_rate(wb, all_data, match_nums):
         avg_val = round(sum(vals) / len(vals), 4) if vals else None
         ws.cell(r, avg_col, avg_val)
 
-    total_r = _find_student_end_row(ws, name_col) + 1
+    student_max_row = _find_student_end_row(ws, name_col)
+    _sort_data_rows(ws, header_row, student_max_row, avg_col, reverse=True)
+
+    total_r = student_max_row + 1
     for mn in match_nums:
         col = match_col_map[mn]
         col_vals = []
@@ -286,12 +306,15 @@ def _sync_lead_errors(wb, all_data, match_nums):
         total_val = sum(errors_map.values()) if errors_map else None
         ws.cell(r, total_col, total_val)
 
-    total_r = _find_student_end_row(ws, name_col) + 1
+    student_max_row = _find_student_end_row(ws, name_col)
+    _sort_data_rows(ws, header_row, student_max_row, total_col, reverse=True)
+
+    total_r = student_max_row + 1
     for mn in match_nums:
         col = match_col_map[mn]
         s = 0
         has = False
-        for r in students.values():
+        for r in range(header_row + 1, student_max_row + 1):
             v = ws.cell(r, col).value
             if v is not None and v != '':
                 try:
