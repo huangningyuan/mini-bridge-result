@@ -1,0 +1,523 @@
+import os
+import tkinter as tk
+from tkinter import ttk, messagebox
+
+from openpyxl import load_workbook
+
+from .gui_dialogs import StudentManageDialog, SettingsDialog, NewMatchDialog
+from .score_summary import sync_score_summary
+
+
+class ProjectWindow(tk.Toplevel):
+    def __init__(self, parent, project_dir):
+        super().__init__(parent)
+        self.title('项目：%s' % os.path.basename(project_dir))
+        self.geometry('1100x700')
+        self.project_dir = project_dir
+
+        self._auto_extract_students()
+
+        self.notebook = ttk.Notebook(self)
+        self.notebook.pack(fill='both', expand=True, padx=5, pady=5)
+
+        self._build_match_list_tab()
+        self._build_score_summary_tab()
+
+    def _auto_extract_students(self):
+        from . import project as p
+        students_file = os.path.join(self.project_dir, 'students.json')
+        if not os.path.exists(students_file):
+            added = p.extract_students_from_matches(self.project_dir)
+            if added > 0:
+                print('[自动提取] 从旧 match 文件提取了 %d 名学生到 students.json' % added)
+
+    def _build_match_list_tab(self):
+        tab = ttk.Frame(self.notebook, padding=10)
+        self.notebook.add(tab, text='比赛列表')
+
+        top = ttk.Frame(tab)
+        top.pack(fill='x', pady=(0, 5))
+        ttk.Button(top, text='学生名单管理', command=self._manage_students).pack(side='left', padx=3)
+        ttk.Button(top, text='比赛设置', command=self._match_settings).pack(side='left', padx=3)
+        ttk.Button(top, text='新建比赛', command=self._new_match).pack(side='left', padx=3)
+
+        cols = ('number', 'boards', 'tables')
+        self.tree = ttk.Treeview(tab, columns=cols, show='headings', height=20)
+        self.tree.heading('number', text='场次')
+        self.tree.heading('boards', text='牌数')
+        self.tree.heading('tables', text='桌数')
+        self.tree.column('number', width=80, anchor='center')
+        self.tree.column('boards', width=80, anchor='center')
+        self.tree.column('tables', width=80, anchor='center')
+        self.tree.tag_configure('odd', background='#f5f5f5')
+        self.tree.pack(fill='both', expand=True, side='left')
+        self.tree.bind('<Double-1>', lambda e: self._open_match())
+
+        self._refresh_match_list()
+
+    def _build_score_summary_tab(self):
+        tab = ttk.Frame(self.notebook, padding=10)
+        self.notebook.add(tab, text='成绩汇总')
+
+        toolbar = ttk.Frame(tab)
+        toolbar.pack(fill='x', pady=(0, 5))
+        ttk.Button(toolbar, text='同步到汇总表', command=self._sync_score_summary).pack(side='left', padx=3)
+        self.sync_status = ttk.Label(toolbar, text='', foreground='gray')
+        self.sync_status.pack(side='left', padx=10)
+
+        inner = ttk.Notebook(tab)
+        inner.pack(fill='both', expand=True)
+
+        self._build_play_tab(inner)
+        self._build_contract_tab(inner)
+        self._build_lead_tab(inner)
+
+        self._refresh_all_tabs()
+
+    def _build_play_tab(self, parent):
+        frame = ttk.Frame(parent)
+        parent.add(frame, text='课堂打牌')
+
+        container = ttk.Frame(frame)
+        container.pack(fill='both', expand=True)
+
+        vsb = ttk.Scrollbar(container, orient='vertical')
+        vsb.pack(side='right', fill='y')
+
+        self.play_tree = ttk.Treeview(container, show='headings', yscrollcommand=vsb.set, height=20)
+        vsb.config(command=self.play_tree.yview)
+        self.play_tree.pack(fill='both', expand=True)
+        self.play_tree.tag_configure('odd', background='#f5f5f5')
+        self.play_tree.tag_configure('summary', background='#e8e8e8', font=('等线', 10, 'bold'))
+        self.play_tree.bind('<ButtonRelease-1>', self._on_play_tree_click)
+
+        self.play_headers = []
+
+    def _build_contract_tab(self, parent):
+        frame = ttk.Frame(parent)
+        parent.add(frame, text='定约选择')
+
+        container = ttk.Frame(frame)
+        container.pack(fill='both', expand=True)
+
+        vsb = ttk.Scrollbar(container, orient='vertical')
+        vsb.pack(side='right', fill='y')
+
+        self.contract_tree = ttk.Treeview(container, show='headings', yscrollcommand=vsb.set, height=20)
+        vsb.config(command=self.contract_tree.yview)
+        self.contract_tree.pack(fill='both', expand=True)
+        self.contract_tree.tag_configure('odd', background='#f5f5f5')
+        self.contract_tree.tag_configure('summary', background='#e8e8e8', font=('等线', 10, 'bold'))
+
+    def _build_lead_tab(self, parent):
+        frame = ttk.Frame(parent)
+        parent.add(frame, text='首引')
+
+        container = ttk.Frame(frame)
+        container.pack(fill='both', expand=True)
+
+        vsb = ttk.Scrollbar(container, orient='vertical')
+        vsb.pack(side='right', fill='y')
+
+        self.lead_tree = ttk.Treeview(container, show='headings', yscrollcommand=vsb.set, height=20)
+        vsb.config(command=self.lead_tree.yview)
+        self.lead_tree.pack(fill='both', expand=True)
+        self.lead_tree.tag_configure('odd', background='#f5f5f5')
+        self.lead_tree.tag_configure('summary', background='#e8e8e8', font=('等线', 10, 'bold'))
+
+    def _get_summary_path(self):
+        from .project import get_score_summary_path
+        return get_score_summary_path(self.project_dir)
+
+    def _sync_score_summary(self):
+        try:
+            sync_score_summary(self.project_dir)
+            self._refresh_all_tabs()
+            import datetime
+            now = datetime.datetime.now().strftime('%H:%M:%S')
+            self.sync_status.config(text='最后同步: %s' % now, foreground='green')
+        except Exception as e:
+            messagebox.showerror('同步失败', str(e))
+
+    def _refresh_all_tabs(self):
+        self._refresh_play_tab()
+        self._refresh_contract_tab()
+        self._refresh_lead_tab()
+
+    def _refresh_play_tab(self):
+        for item in self.play_tree.get_children():
+            self.play_tree.delete(item)
+
+        self.play_data_rows = []
+        path = self._get_summary_path()
+        if not os.path.exists(path):
+            self.play_tree['columns'] = ()
+            self.play_tree.insert('', 'end', values=('（请先创建项目或同步）',))
+            return
+
+        wb = load_workbook(path, data_only=True)
+        if '课堂打牌' not in wb.sheetnames:
+            wb.close()
+            self.play_tree['columns'] = ()
+            self.play_tree.insert('', 'end', values=('（Excel 中暂无课堂打牌 sheet）',))
+            return
+
+        ws = wb['课堂打牌']
+
+        match_cols_info = []
+        for c in range(5, ws.max_column + 1):
+            h = ws.cell(1, c).value
+            if h is not None and str(h).strip().isdigit():
+                match_cols_info.append((int(h), c))
+
+        match_cols_info.sort(key=lambda x: x[0])
+
+        rows = []
+        for r in range(2, ws.max_row + 1):
+            p1 = ws.cell(r, 2).value
+            p2 = ws.cell(r, 3).value
+            if not p1 or not p2:
+                continue
+            avg = ws.cell(r, 4).value
+            rank = ws.cell(r, 1).value
+            vals = {}
+            for mn, col in match_cols_info:
+                vals[mn] = ws.cell(r, col).value
+            rows.append({
+                'rank': rank, 'p1': p1, 'p2': p2, 'avg': avg,
+                'match_vals': vals, 'row': r
+            })
+
+        wb.close()
+
+        col_ids = ['rank', 'p1', 'p2', 'avg'] + ['m%d' % mn for mn, _ in match_cols_info] + ['active']
+        self.play_tree['columns'] = col_ids
+
+        self.play_tree.heading('rank', text='排名')
+        self.play_tree.heading('p1', text='牌手1')
+        self.play_tree.heading('p2', text='牌手2')
+        self.play_tree.heading('avg', text='平均VP')
+        self.play_tree.column('rank', width=50, anchor='center')
+        self.play_tree.column('p1', width=90, anchor='center')
+        self.play_tree.column('p2', width=90, anchor='center')
+        self.play_tree.column('avg', width=80, anchor='center')
+
+        for mn, col in match_cols_info:
+            self.play_tree.heading('m%d' % mn, text=str(mn))
+            self.play_tree.column('m%d' % mn, width=55, anchor='center')
+
+        self.play_tree.heading('active', text='活跃')
+        self.play_tree.column('active', width=60, anchor='center')
+
+        self.play_data_rows = rows
+
+        for i, row in enumerate(rows):
+            active = '是' if row['avg'] is not None else '否'
+            values = (
+                row['rank'] if row['rank'] is not None else '',
+                row['p1'], row['p2'],
+                row['avg'] if row['avg'] is not None else '',
+            )
+            for mn, _ in match_cols_info:
+                v = row['match_vals'].get(mn)
+                values += (v if v is not None else '',)
+            values += (active,)
+            tag = 'odd' if i % 2 == 1 else 'even'
+            self.play_tree.insert('', 'end', iid=str(row['row']), values=values, tags=(tag,))
+
+    def _on_play_tree_click(self, event):
+        region = self.play_tree.identify('region', event.x, event.y)
+        if region != 'cell':
+            return
+
+        item = self.play_tree.identify_row(event.y)
+        col = self.play_tree.identify_column(event.x)
+        if not item or not col:
+            return
+
+        col_idx = int(col.replace('#', '')) - 1
+        if col_idx >= len(self.play_tree['columns']):
+            return
+        col_id = self.play_tree['columns'][col_idx]
+        if col_id != 'active':
+            return
+
+        row_data = None
+        for r in self.play_data_rows:
+            if str(r['row']) == item:
+                row_data = r
+                break
+        if row_data is None:
+            return
+
+        self._toggle_pair_active(row_data)
+
+    def _toggle_pair_active(self, row_data):
+        path = self._get_summary_path()
+        wb = load_workbook(path)
+        ws = wb['课堂打牌']
+
+        excel_row = row_data['row']
+
+        if row_data['avg'] is None:
+            vp_vals = [v for v in row_data['match_vals'].values() if v is not None]
+            if not vp_vals:
+                messagebox.showwarning('提示', '该搭档对没有任何 VP 数据，无法激活')
+                wb.close()
+                return
+            new_avg = round(sum(vp_vals) / len(vp_vals), 2)
+            ws.cell(excel_row, 4, new_avg)
+        else:
+            ws.cell(excel_row, 4).value = None
+
+        wb.save(path)
+        wb.close()
+
+        self._resort_and_rank_play()
+        self._refresh_play_tab()
+
+    def _resort_and_rank_play(self):
+        path = self._get_summary_path()
+        wb = load_workbook(path)
+        ws = wb['课堂打牌']
+
+        header_row = 1
+        data_rows = []
+        last_data_row = 0
+
+        for r in range(2, ws.max_row + 1):
+            p1 = ws.cell(r, 2).value
+            p2 = ws.cell(r, 3).value
+            if not p1 or not p2:
+                if last_data_row > 0:
+                    break
+                continue
+            avg_val = ws.cell(r, 4).value
+            try:
+                key = float(avg_val) if avg_val is not None else float('-inf')
+            except (ValueError, TypeError):
+                key = float('-inf')
+            row_vals = [ws.cell(r, c).value for c in range(1, ws.max_column + 1)]
+            data_rows.append((key, row_vals))
+            last_data_row = r
+
+        if not data_rows:
+            wb.close()
+            return
+
+        data_rows.sort(key=lambda x: x[0], reverse=True)
+
+        for i, (_, row_vals) in enumerate(data_rows):
+            for c, v in enumerate(row_vals, 1):
+                ws.cell(header_row + 1 + i, c, v)
+
+        rank = 1
+        for r in range(header_row + 1, header_row + 1 + len(data_rows)):
+            avg_val = ws.cell(r, 4).value
+            if avg_val is not None:
+                ws.cell(r, 1, rank)
+                rank += 1
+            else:
+                ws.cell(r, 1).value = None
+
+        if last_data_row > header_row + len(data_rows):
+            for r in range(header_row + 1 + len(data_rows), last_data_row + 1):
+                for c in range(1, ws.max_column + 1):
+                    ws.cell(r, c).value = None
+
+        wb.save(path)
+        wb.close()
+
+    def _refresh_contract_tab(self):
+        for item in self.contract_tree.get_children():
+            self.contract_tree.delete(item)
+
+        path = self._get_summary_path()
+        if not os.path.exists(path):
+            self.contract_tree['columns'] = ()
+            return
+
+        wb = load_workbook(path, data_only=True)
+        if '定约选择' not in wb.sheetnames:
+            wb.close()
+            return
+
+        ws = wb['定约选择']
+
+        match_cols_info = []
+        for c in range(3, ws.max_column + 1):
+            h = ws.cell(1, c).value
+            if h is not None and str(h).strip().isdigit():
+                match_cols_info.append((int(h), c))
+
+        match_cols_info.sort(key=lambda x: x[0])
+
+        col_ids = ['name', 'avg'] + ['m%d' % mn for mn, _ in match_cols_info]
+        self.contract_tree['columns'] = col_ids
+        self.contract_tree.heading('name', text='姓名')
+        self.contract_tree.heading('avg', text='平均')
+        self.contract_tree.column('name', width=90, anchor='center')
+        self.contract_tree.column('avg', width=70, anchor='center')
+        for mn, _ in match_cols_info:
+            self.contract_tree.heading('m%d' % mn, text=str(mn))
+            self.contract_tree.column('m%d' % mn, width=55, anchor='center')
+
+        rows = []
+        summary_row_vals = None
+        for r in range(2, ws.max_row + 1):
+            name = ws.cell(r, 1).value
+            if not name:
+                continue
+            if isinstance(name, str) and name.strip() in ('平均', '总计'):
+                summary_row_vals = [ws.cell(r, c).value for c in range(1, ws.max_column + 1)]
+                continue
+            avg_val = ws.cell(r, 2).value
+            try:
+                sort_key = float(avg_val) if avg_val is not None else float('-inf')
+            except (ValueError, TypeError):
+                sort_key = float('-inf')
+            row_data = {'sort_key': sort_key, 'name': name, 'avg': avg_val}
+            for mn, col in match_cols_info:
+                row_data['m%d' % mn] = ws.cell(r, col).value
+            rows.append(row_data)
+
+        rows.sort(key=lambda x: x['sort_key'], reverse=True)
+
+        for i, rd in enumerate(rows):
+            vals = (rd['name'], rd['avg'] if rd['avg'] is not None else '')
+            for mn, _ in match_cols_info:
+                v = rd.get('m%d' % mn)
+                vals += (v if v is not None else '',)
+            tag = 'odd' if i % 2 == 1 else 'even'
+            self.contract_tree.insert('', 'end', values=vals, tags=(tag,))
+
+        if summary_row_vals:
+            vals = (summary_row_vals[0],)
+            for v in summary_row_vals[1:]:
+                vals += (v if v is not None else '',)
+            self.contract_tree.insert('', 'end', values=vals, tags=('summary',))
+
+        wb.close()
+
+    def _refresh_lead_tab(self):
+        for item in self.lead_tree.get_children():
+            self.lead_tree.delete(item)
+
+        path = self._get_summary_path()
+        if not os.path.exists(path):
+            self.lead_tree['columns'] = ()
+            return
+
+        wb = load_workbook(path, data_only=True)
+        if '首引' not in wb.sheetnames:
+            wb.close()
+            return
+
+        ws = wb['首引']
+
+        match_cols_info = []
+        for c in range(3, ws.max_column + 1):
+            h = ws.cell(1, c).value
+            if h is not None and str(h).strip().isdigit():
+                match_cols_info.append((int(h), c))
+
+        match_cols_info.sort(key=lambda x: x[0])
+
+        col_ids = ['name', 'total'] + ['m%d' % mn for mn, _ in match_cols_info]
+        self.lead_tree['columns'] = col_ids
+        self.lead_tree.heading('name', text='姓名')
+        self.lead_tree.heading('total', text='总次数')
+        self.lead_tree.column('name', width=90, anchor='center')
+        self.lead_tree.column('total', width=70, anchor='center')
+        for mn, _ in match_cols_info:
+            self.lead_tree.heading('m%d' % mn, text=str(mn))
+            self.lead_tree.column('m%d' % mn, width=55, anchor='center')
+
+        rows = []
+        summary_row_vals = None
+        for r in range(2, ws.max_row + 1):
+            name = ws.cell(r, 1).value
+            if not name:
+                continue
+            if isinstance(name, str) and name.strip() in ('总计', '平均'):
+                summary_row_vals = [ws.cell(r, c).value for c in range(1, ws.max_column + 1)]
+                continue
+            total = ws.cell(r, 2).value
+            try:
+                sort_key = float(total) if total is not None else float('-inf')
+            except (ValueError, TypeError):
+                sort_key = float('-inf')
+            row_data = {'sort_key': sort_key, 'name': name, 'total': total}
+            for mn, col in match_cols_info:
+                row_data['m%d' % mn] = ws.cell(r, col).value
+            rows.append(row_data)
+
+        rows.sort(key=lambda x: x['sort_key'], reverse=True)
+
+        for i, rd in enumerate(rows):
+            vals = (rd['name'], rd['total'] if rd['total'] is not None else '')
+            for mn, _ in match_cols_info:
+                v = rd.get('m%d' % mn)
+                vals += (v if v is not None else '',)
+            tag = 'odd' if i % 2 == 1 else 'even'
+            self.lead_tree.insert('', 'end', values=vals, tags=(tag,))
+
+        if summary_row_vals:
+            vals = (summary_row_vals[0],)
+            for v in summary_row_vals[1:]:
+                vals += (v if v is not None else '',)
+            self.lead_tree.insert('', 'end', values=vals, tags=('summary',))
+
+        wb.close()
+
+    def _refresh_match_list(self):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        from . import project as p
+        matches = p.list_matches(self.project_dir)
+        for i, m_path in enumerate(matches):
+            number = p.match_number_from_filename(os.path.basename(m_path)) or 0
+            boards = 0
+            tables = 0
+            try:
+                wb = load_workbook(m_path, read_only=True)
+                for sn in wb.sheetnames:
+                    if sn.isdigit():
+                        boards = max(boards, int(sn))
+                if '成绩' in wb.sheetnames:
+                    ws = wb['成绩']
+                    header_row = None
+                    for r in range(1, min(ws.max_row + 1, 10)):
+                        if str(ws.cell(r, 1).value).strip() == '桌号':
+                            header_row = r
+                            break
+                    if header_row:
+                        for r in range(header_row + 1, ws.max_row + 1):
+                            v = ws.cell(r, 1).value
+                            if isinstance(v, int):
+                                tables += 1
+                            else:
+                                break
+                wb.close()
+            except Exception:
+                pass
+            tag = 'odd' if i % 2 == 1 else 'even'
+            self.tree.insert('', 'end', iid=str(number),
+                             values=(number, boards, tables), tags=(tag,))
+
+    def _manage_students(self):
+        StudentManageDialog(self, self.project_dir)
+
+    def _match_settings(self):
+        SettingsDialog(self, self.project_dir)
+
+    def _new_match(self):
+        NewMatchDialog(self, self.project_dir, on_created=self._refresh_match_list)
+
+    def _open_match(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        match_number = int(sel[0])
+        from .match_editor import MatchEditorWindow
+        MatchEditorWindow(self, self.project_dir, match_number)

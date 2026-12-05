@@ -179,16 +179,16 @@ def _sync_table_play(wb, all_data, match_nums):
         ws.cell(r, partner_count_col, count)
 
         if key in user_excluded:
-            ws.cell(r, avg_col, None)
-            ws.cell(r, rank_col, None)
+            ws.cell(r, avg_col).value = None
+            ws.cell(r, rank_col).value = None
             continue
 
         avg_val = round(sum(vps_map.values()) / count, 2) if count > 0 else None
         ws.cell(r, avg_col, avg_val)
 
         if key in user_excluded:
-            ws.cell(r, avg_col, None)
-            ws.cell(r, rank_col, None)
+            ws.cell(r, avg_col).value = None
+            ws.cell(r, rank_col).value = None
             continue
 
     pair_max_row = max(pairs.values()) if pairs else header_row
@@ -201,7 +201,7 @@ def _sync_table_play(wb, all_data, match_nums):
             ws.cell(r, rank_col, rank)
             rank += 1
         else:
-            ws.cell(r, rank_col, None)
+            ws.cell(r, rank_col).value = None
 
 
 def _sync_contract_rate(wb, all_data, match_nums):

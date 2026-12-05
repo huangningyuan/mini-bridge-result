@@ -19,3 +19,4 @@ build/
 .env
 .env.local__pycache__/
 *.pyc
+project.json
