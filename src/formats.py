@@ -1,0 +1,67 @@
+from openpyxl.styles import Alignment, Font
+
+DEFAULT_FONT_NAME = '等线'
+CENTER_ALIGN = Alignment(horizontal='center', vertical='center')
+
+
+SUMMARY_SHEET_FORMATS = {
+    '课堂打牌': {'font_size': 32},
+    '定约选择': {'font_size': 18},
+    '首引': {'font_size': 18},
+}
+
+
+MATCH_SHEET_FORMATS = {
+    '成绩': {'font_size': 16},
+    'board': {'font_size': 24},
+}
+
+BOARD_FONT_SIZE = MATCH_SHEET_FORMATS['board']['font_size']
+GRADE_FONT_SIZE = MATCH_SHEET_FORMATS['成绩']['font_size']
+
+
+BOARD_COL_WIDTHS = {
+    'A': 10.25, 'B': 13.0, 'C': 14.625, 'D': 10.625, 'E': 9.0,
+    'F': 14.375, 'G': 10.25, 'H': 9.0, 'I': 10.5,
+}
+
+GRADE_COL_WIDTHS = {
+    'A': 7.0, 'B': 9.625, 'C': 10.5, 'D': 9.625, 'E': 10.5,
+    'F': 9.625, 'G': 10.5, 'H': 9.625, 'I': 10.5, 'J': 11.5,
+    'K': 11.75, 'L': 15.375, 'M': 13.0, 'N': 10.125, 'O': 13.0,
+    'P': 12.5, 'Q': 12.5, 'R': 14.0, 'S': 9.625, 'T': 10.5,
+}
+
+
+def _font(size, bold=False):
+    return Font(name=DEFAULT_FONT_NAME, size=size, bold=bold)
+
+
+def apply_board_format(ws, table_count=None):
+    size = MATCH_SHEET_FORMATS['board']['font_size']
+    for letter, width in BOARD_COL_WIDTHS.items():
+        ws.column_dimensions[letter].width = width
+    row_end = (table_count or ws.max_row - 1) + 1
+    for row in ws.iter_rows(min_row=1, max_row=row_end, max_col=ws.max_column):
+        for cell in row:
+            cell.font = _font(size, bold=(cell.row == 1))
+            cell.alignment = CENTER_ALIGN
+
+
+def apply_grade_format(ws):
+    size = MATCH_SHEET_FORMATS['成绩']['font_size']
+    for letter, width in GRADE_COL_WIDTHS.items():
+        ws.column_dimensions[letter].width = width
+    for row in ws.iter_rows(min_row=1, max_row=ws.max_row, max_col=ws.max_column):
+        for cell in row:
+            cell.font = _font(size, bold=(cell.row == 1))
+            cell.alignment = CENTER_ALIGN
+
+
+def apply_summary_format(ws, sheet_name):
+    cfg = SUMMARY_SHEET_FORMATS.get(sheet_name, {'font_size': 18})
+    size = cfg['font_size']
+    for row in ws.iter_rows(min_row=1, max_row=ws.max_row, max_col=ws.max_column):
+        for cell in row:
+            cell.font = _font(size, bold=(cell.row == 1))
+            cell.alignment = CENTER_ALIGN

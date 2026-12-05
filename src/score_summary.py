@@ -1,10 +1,10 @@
 ﻿import re
 from pathlib import Path
 from openpyxl import load_workbook, Workbook
-from openpyxl.styles import Alignment, Font
 
 from src.project import list_matches, get_score_summary_path
 from src.match_editor import load_match_data
+from src.formats import apply_summary_format
 
 
 def _parse_match_num(path):
@@ -55,7 +55,7 @@ def sync_score_summary(project_dir):
 
     for name in ['课堂打牌', '定约选择', '首引']:
         ws = wb[name]
-        _apply_center_format(ws, header_row=1, max_col=ws.max_column)
+        apply_summary_format(ws, name)
 
     wb.save(str(summary_path))
     wb.close()
@@ -88,17 +88,6 @@ def _find_student_end_row(ws, name_col=1):
         if v is not None and str(v).strip():
             last = r
     return last
-
-
-def _apply_center_format(ws, header_row, max_col):
-    font = Font(name='等线', size=18)
-    align = Alignment(horizontal='center', vertical='center')
-    data_end = ws.max_row
-    for r in range(header_row, data_end + 1):
-        for c in range(1, max_col + 1):
-            cell = ws.cell(r, c)
-            cell.font = font
-            cell.alignment = align
 
 
 def _sync_table_play(wb, all_data, match_nums):

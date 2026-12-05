@@ -6,12 +6,12 @@ from openpyxl import load_workbook, Workbook
 from openpyxl.styles import Font, Alignment
 from openpyxl.utils import get_column_letter
 
-DIRS = ['N', 'E', 'S', 'W']
+from .formats import (
+    BOARD_FONT_SIZE, GRADE_FONT_SIZE, BOARD_COL_WIDTHS, GRADE_COL_WIDTHS,
+    apply_board_format, apply_grade_format, CENTER_ALIGN,
+)
 
-BOARD_FONT_SIZE = 24
-GRADE_FONT_SIZE = 16
-BOARD_COL_WIDTHS = {'A': 10.25, 'B': 13.0, 'C': 14.625, 'D': 10.625, 'E': 9.0, 'F': 14.375, 'G': 10.25, 'H': 9.0, 'I': 10.5}
-GRADE_COL_WIDTHS = {'A': 7.0, 'B': 9.625, 'C': 10.5, 'D': 9.625, 'E': 10.5, 'F': 9.625, 'G': 10.5, 'H': 9.625, 'I': 10.5, 'J': 11.5, 'K': 11.75, 'L': 15.375, 'M': 13.0, 'N': 10.125, 'O': 13.0, 'P': 12.5, 'Q': 12.5, 'R': 14.0, 'S': 9.625, 'T': 10.5}
+DIRS = ['N', 'E', 'S', 'W']
 PARTNER = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}
 
 from .contract import calc_score, calc_imp, score_to_trick_diff, format_result_string
