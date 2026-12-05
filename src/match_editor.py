@@ -835,6 +835,10 @@ class MatchEditorWindow(tk.Toplevel):
         return ap.get(p1) == p2 and ap.get(p2) == p1
 
     def _annotate_for_inactive_pair(self, n, s, e, w, three):
+        n = str(n) if n is not None and n != '' else ''
+        s = str(s) if s is not None and s != '' else ''
+        e = str(e) if e is not None and e != '' else ''
+        w = str(w) if w is not None and w != '' else ''
         is_four_person = not three and n and s and e and w
         if not is_four_person:
             return n, s, e, w
@@ -1223,6 +1227,7 @@ class MatchEditorWindow(tk.Toplevel):
         lbl_t.pack(side='left')
         self.count_labels['boards'] = lbl_b
         self.count_labels['tables'] = lbl_t
+        ttk.Button(top, text='保存并同步汇总', command=self._save_and_sync).pack(side='right', padx=5)
         ttk.Button(top, text='保存', command=self._save).pack(side='right', padx=5)
         ttk.Button(top, text='取消', command=self.destroy).pack(side='right', padx=5)
 
@@ -2197,15 +2202,6 @@ class MatchEditorWindow(tk.Toplevel):
                         elif decl in 'EW':
                             contract_bonus_adj[tn][1] += bonus
 
-        user_lead = self.data.get('personal_stats', [])
-        if user_lead:
-            for ps in user_lead:
-                tn = ps.get('table_num')
-                pos = ps.get('position')
-                le = ps.get('lead_errors', 0) or 0
-                if tn and pos in lead_errors_per_table.get(tn, {}):
-                    lead_errors_per_table[tn][pos] = le
-
         self._grade_lead_errors = lead_errors_per_table
         self._grade_bad_hand_adj = bad_hand_adj
         self._grade_contract_bonus_adj = contract_bonus_adj
@@ -2848,7 +2844,7 @@ class MatchEditorWindow(tk.Toplevel):
                         if cc in ('正确', 1):
                             contract_ok_count += 1
 
-                correct_rate = round(contract_ok_count / declarer_count, 4) if declarer_count > 0 else None
+                correct_rate = round(contract_ok_count / declarer_count, 2) if declarer_count > 0 else None
                 lead_err = lead_errors_per_table.get(tn, {}).get(pos, 0)
 
                 r = header_offset + 1 + p_idx * pstats_group_size + (tn - 1)
@@ -2881,6 +2877,15 @@ class MatchEditorWindow(tk.Toplevel):
             return
 
         messagebox.showinfo('保存成功', '已保存到:\n%s' % match_path)
+
+    def _save_and_sync(self):
+        self._save()
+        try:
+            from src.score_summary import sync_score_summary
+            n = sync_score_summary(self.project_dir)
+            messagebox.showinfo('保存并同步', 'match%d 已保存\n汇总表已同步（共 %d 场）' % (self.match_number, n))
+        except Exception as e:
+            messagebox.showerror('同步失败', '保存成功但同步汇总表时出错:\n%s' % e)
 
 
 class BatchStandardDialog(tk.Toplevel):

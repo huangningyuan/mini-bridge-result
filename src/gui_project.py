@@ -269,7 +269,7 @@ class ProjectWindow(tk.Toplevel):
             values = (
                 row['rank'] if row['rank'] is not None else '',
                 row['p1'], row['p2'],
-                row['avg'] if row['avg'] is not None else '',
+                round(row['avg'], 2) if row['avg'] is not None else '',
             )
             for mn, _ in match_cols_info:
                 v = row['match_vals'].get(mn)
@@ -461,7 +461,7 @@ class ProjectWindow(tk.Toplevel):
         rows.sort(key=lambda x: x['sort_key'], reverse=True)
 
         for i, rd in enumerate(rows):
-            vals = (rd['name'], rd['avg'] if rd['avg'] is not None else '')
+            vals = (rd['name'], round(rd['avg'], 2) if rd['avg'] is not None else '')
             for mn, _ in match_cols_info:
                 v = rd.get('m%d' % mn)
                 vals += (v if v is not None else '',)
@@ -471,7 +471,12 @@ class ProjectWindow(tk.Toplevel):
         if summary_row_vals:
             vals = (summary_row_vals[0],)
             for v in summary_row_vals[1:]:
-                vals += (v if v is not None else '',)
+                if v is None:
+                    vals += ('',)
+                elif isinstance(v, float):
+                    vals += (round(v, 2),)
+                else:
+                    vals += (v,)
             self.contract_tree.insert('', 'end', values=vals, tags=('summary',))
 
         wb.close()
@@ -542,7 +547,12 @@ class ProjectWindow(tk.Toplevel):
         if summary_row_vals:
             vals = (summary_row_vals[0],)
             for v in summary_row_vals[1:]:
-                vals += (v if v is not None else '',)
+                if v is None:
+                    vals += ('',)
+                elif isinstance(v, float):
+                    vals += (round(v, 2),)
+                else:
+                    vals += (v,)
             self.lead_tree.insert('', 'end', values=vals, tags=('summary',))
 
         wb.close()
@@ -608,7 +618,7 @@ class ProjectWindow(tk.Toplevel):
             self.hw_points_tree['columns'] = ()
             return
 
-        wb = load_workbook(path, data_only=True)
+        wb = load_workbook(path, data_only=False)
         if '课后练习' not in wb.sheetnames:
             wb.close()
             return
@@ -649,7 +659,19 @@ class ProjectWindow(tk.Toplevel):
             name = ws.cell(r, 1).value
             if not name:
                 continue
-            total = ws.cell(r, 2).value
+            total_raw = ws.cell(r, 2).value
+            if isinstance(total_raw, str) and total_raw.startswith('='):
+                total_val = 0
+                for _, col in hw_cols_info:
+                    v = ws.cell(r, col).value
+                    if v is not None:
+                        try:
+                            total_val += int(v)
+                        except (ValueError, TypeError):
+                            pass
+                total = total_val
+            else:
+                total = total_raw
             try:
                 sort_key = float(total) if total is not None else float('-inf')
             except (ValueError, TypeError):
@@ -684,12 +706,17 @@ class ProjectWindow(tk.Toplevel):
             self.hw_done_tree['columns'] = ()
             return
 
-        wb = load_workbook(path, data_only=True)
+        wb = load_workbook(path, data_only=False)
         if '课后练习完成' not in wb.sheetnames:
             wb.close()
             return
 
         ws = wb['课后练习完成']
+
+        try:
+            total_boards = self._project_cfg.get('hw_total_boards', 8)
+        except Exception:
+            total_boards = 8
 
         hw_cols_info = []
         for c in range(3, ws.max_column + 1):
@@ -719,9 +746,28 @@ class ProjectWindow(tk.Toplevel):
             if not name:
                 continue
             if isinstance(name, str) and name.strip() in ('完成人数',):
-                summary_row_vals = [ws.cell(r, c).value for c in range(1, ws.max_column + 1)]
+                raw_vals = [ws.cell(r, c).value for c in range(1, ws.max_column + 1)]
+                fixed = []
+                for v in raw_vals:
+                    if isinstance(v, str) and v.startswith('='):
+                        pass
+                    fixed.append(v)
+                summary_row_vals = fixed
                 continue
-            total = ws.cell(r, 2).value
+            total_raw = ws.cell(r, 2).value
+            if isinstance(total_raw, str) and total_raw.startswith('='):
+                total_val = 0
+                for _, col in hw_cols_info:
+                    v = ws.cell(r, col).value
+                    if v is not None:
+                        try:
+                            if int(v) == total_boards:
+                                total_val += 1
+                        except (ValueError, TypeError):
+                            pass
+                total = total_val
+            else:
+                total = total_raw
             try:
                 sort_key = float(total) if total is not None else float('-inf')
             except (ValueError, TypeError):
@@ -742,10 +788,19 @@ class ProjectWindow(tk.Toplevel):
             self.hw_done_tree.insert('', 'end', values=vals, tags=(tag,))
 
         if summary_row_vals:
-            vals = (summary_row_vals[0], summary_row_vals[1] if len(summary_row_vals) > 1 else '')
+            first = summary_row_vals[0]
+            second = summary_row_vals[1] if len(summary_row_vals) > 1 else ''
+            if isinstance(second, float):
+                second = round(second, 2)
+            vals = (first, second)
             for n, col in hw_cols_info:
                 v = summary_row_vals[col - 1] if col - 1 < len(summary_row_vals) else None
-                vals += (v if v is not None else '',)
+                if v is None:
+                    vals += ('',)
+                elif isinstance(v, float):
+                    vals += (round(v, 2),)
+                else:
+                    vals += (v,)
             self.hw_done_tree.insert('', 'end', values=vals, tags=('summary',))
 
         wb.close()

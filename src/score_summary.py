@@ -81,6 +81,8 @@ def sync_score_summary(project_dir):
         _prune_extra_match_cols(ws, match_nums)
         apply_summary_format(ws, name)
 
+    _recompute_homework_totals(wb, project_dir)
+
     wb.save(str(summary_path))
     wb.close()
     return len(match_nums)
@@ -730,7 +732,7 @@ def _sync_contract_rate(wb, all_data, match_nums):
             ws.cell(r, col).value = rates_map.get(mn)
 
         vals = list(rates_map.values())
-        avg_val = round(sum(vals) / len(vals), 4) if vals else None
+        avg_val = round(sum(vals) / len(vals), 2) if vals else None
         ws.cell(r, avg_col, avg_val)
 
     student_max_row = _find_student_end_row(ws, name_col)
@@ -747,7 +749,7 @@ def _sync_contract_rate(wb, all_data, match_nums):
                     col_vals.append(float(v))
                 except (ValueError, TypeError):
                     pass
-        avg_val = round(sum(col_vals) / len(col_vals), 4) if col_vals else None
+        avg_val = round(sum(col_vals) / len(col_vals), 2) if col_vals else None
         ws.cell(total_r, col, avg_val)
     ws.cell(total_r, name_col, '平均')
 
@@ -811,3 +813,99 @@ def _sync_lead_errors(wb, all_data, match_nums):
                     pass
         ws.cell(total_r, col).value = s if has else None
     ws.cell(total_r, name_col, '总计')
+
+
+def _recompute_homework_totals(wb, project_dir):
+    try:
+        from src.project import load_project_config
+        cfg = load_project_config(project_dir)
+        total_boards = cfg.get('hw_total_boards', 8)
+    except Exception:
+        total_boards = 8
+
+    if '课后练习' in wb.sheetnames:
+        ws = wb['课后练习']
+        header_row = 1
+
+        last_col = None
+        hw_cols = []
+        for c in range(1, ws.max_column + 1):
+            h = ws.cell(header_row, c).value
+            if h is None:
+                continue
+            s = str(h).strip()
+            if s == '正分次数':
+                last_col = c
+            elif s.isdigit():
+                hw_cols.append((int(s), c))
+        hw_cols.sort(key=lambda x: x[0])
+
+        for r in range(2, ws.max_row + 1):
+            name = ws.cell(r, 1).value
+            if not name:
+                continue
+            total_val = 0
+            positive_count = 0
+            for _, col in hw_cols:
+                v = ws.cell(r, col).value
+                if v is not None:
+                    try:
+                        iv = int(v)
+                        total_val += iv
+                        if iv > 0:
+                            positive_count += 1
+                    except (ValueError, TypeError):
+                        pass
+            ws.cell(r, 2, total_val)
+            if last_col:
+                ws.cell(r, last_col, positive_count)
+
+    if '课后练习完成' in wb.sheetnames:
+        ws = wb['课后练习完成']
+        header_row = 1
+
+        hw_cols = []
+        for c in range(3, ws.max_column + 1):
+            h = ws.cell(header_row, c).value
+            if h is not None:
+                try:
+                    hw_cols.append((int(h), c))
+                except (ValueError, TypeError):
+                    pass
+        hw_cols.sort(key=lambda x: x[0])
+
+        finish_row = None
+        for r in range(2, ws.max_row + 1):
+            name = ws.cell(r, 1).value
+            if not name:
+                continue
+            if isinstance(name, str) and name.strip() in ('完成人数',):
+                finish_row = r
+                continue
+
+            done_count = 0
+            for _, col in hw_cols:
+                v = ws.cell(r, col).value
+                if v is not None:
+                    try:
+                        if int(v) == total_boards:
+                            done_count += 1
+                    except (ValueError, TypeError):
+                        pass
+            ws.cell(r, 2, done_count)
+
+        if finish_row:
+            for _, col in hw_cols:
+                col_count = 0
+                for r in range(2, ws.max_row + 1):
+                    name = ws.cell(r, 1).value
+                    if not name or (isinstance(name, str) and name.strip() in ('完成人数',)):
+                        continue
+                    v = ws.cell(r, col).value
+                    if v is not None:
+                        try:
+                            if int(v) == total_boards:
+                                col_count += 1
+                        except (ValueError, TypeError):
+                            pass
+                ws.cell(finish_row, col, col_count)
