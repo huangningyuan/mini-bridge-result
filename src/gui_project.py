@@ -250,6 +250,11 @@ class ProjectWindow(tk.Toplevel):
         if row_data is None:
             return
 
+        new_state = '否' if row_data['avg'] is not None else '是'
+        action = '取消活跃排名' if new_state == '否' else '设为活跃排名'
+        if not messagebox.askyesno('确认', f'{row_data["p1"]} + {row_data["p2"]}\n\n{action}？'):
+            return
+
         self._toggle_pair_active(row_data)
 
     def _toggle_pair_active(self, row_data):
