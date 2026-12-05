@@ -251,11 +251,30 @@ class ProjectWindow(tk.Toplevel):
             return
 
         new_state = '否' if row_data['avg'] is not None else '是'
+        if new_state == '是':
+            conflict = self._check_active_conflict(row_data)
+            if conflict:
+                messagebox.showwarning('冲突', f'{conflict}\n\n该牌手已有活跃搭档，请先处理。')
+                return
+
         action = '取消活跃排名' if new_state == '否' else '设为活跃排名'
         if not messagebox.askyesno('确认', f'{row_data["p1"]} + {row_data["p2"]}\n\n{action}？'):
             return
 
         self._toggle_pair_active(row_data)
+
+    def _check_active_conflict(self, row_data):
+        name_partner = {}
+        for r in self.play_data_rows:
+            if r['row'] == row_data['row']:
+                continue
+            if r['avg'] is not None:
+                name_partner[r['p1']] = f'{r["p1"]}+{r["p2"]}'
+                name_partner[r['p2']] = f'{r["p1"]}+{r["p2"]}'
+        for name in (row_data['p1'], row_data['p2']):
+            if name in name_partner:
+                return f'{name} 当前已有活跃搭档：{name_partner[name]}'
+        return None
 
     def _toggle_pair_active(self, row_data):
         path = self._get_summary_path()
