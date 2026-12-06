@@ -3,6 +3,7 @@ import re
 import tkinter as tk
 from tkinter import ttk, messagebox
 
+import openpyxl
 from openpyxl import load_workbook, Workbook
 from openpyxl.styles import Font, Alignment
 
@@ -1922,10 +1923,46 @@ class MatchEditorWindow(tk.Toplevel):
         self._renumber_tables()
         self._refresh_count_labels()
 
+    SEATING_DEFAULT_LAYOUTS = {
+        4:  [[2, 1], [3, 4]],
+        6:  [[3, 2, 1], [4, 5, 6]],
+        9:  [[3, 2, 1], [4, 9, 8], [5, 6, 7]],
+        12: [[6, 5, 4, 3, 2, 1], [7, 8, 9, 10, 11, 12]],
+        15: [[5, 4, 3, 2, 1], [6, 10, 9, 8, 7], [11, 12, 13, 14, 15]],
+    }
+
+    def _make_default_template(self, n):
+        return self.SEATING_DEFAULT_LAYOUTS.get(n) or self._build_default_layout(n)
+
+    def _build_default_layout(self, n):
+        import math
+        cols = math.ceil(math.sqrt(n * 2))
+        rows = math.ceil(n / cols)
+        grid = []
+        for r in range(rows):
+            row_nums = list(range(r * cols + 1, min((r + 1) * cols, n) + 1))
+            grid.append(row_nums)
+        return grid
+
+    def _save_template_grid(self, grid, path, n):
+        import openpyxl as _oxl
+        from openpyxl.styles import Alignment, Font
+        wb = _oxl.Workbook()
+        ws = wb.active
+        ws.title = '座位表模板'
+        for r_idx, row in enumerate(grid, 1):
+            for c_idx, val in enumerate(row, 1):
+                cell = ws.cell(row=r_idx, column=c_idx, value=val)
+                cell.alignment = Alignment(horizontal='center', vertical='center')
+                cell.font = Font(size=26)
+            ws.row_dimensions[r_idx].height = 33
+        for c_idx in range(1, max(len(r) for r in grid) + 1):
+            ws.column_dimensions[_oxl.utils.get_column_letter(c_idx)].width = 15
+        wb.save(path)
+
     def _gen_seating_chart(self):
         import os as _os
         from openpyxl import load_workbook
-        from openpyxl.styles import Alignment, Font
 
         template_paths = [
             _os.path.join(self.project_dir, '座位表模板.xlsx'),
@@ -1936,23 +1973,38 @@ class MatchEditorWindow(tk.Toplevel):
             if _os.path.isfile(p):
                 tpl_path = p
                 break
+
         if tpl_path is None:
-            messagebox.showerror('找不到模板',
-                                 '座位表模板未找到。请在项目目录下放"座位表模板.xlsx"。')
-            return
+            prompt = ('未找到座位表模板。\n\n'
+                      '当前比赛共 %d 桌，请输入模板所需桌数\n'
+                      '(留空直接用 %d 桌默认布局)：') % (self.tables_count, self.tables_count)
+            import tkinter.simpledialog as _sd
+            user_n = _sd.askinteger('生成模板', prompt, initialvalue=self.tables_count,
+                                    minvalue=1, maxvalue=50)
+            if user_n is None:
+                return
 
-        tpl_wb = load_workbook(tpl_path)
-        tpl_ws = tpl_wb.active
+            candidate_sizes = sorted(k for k in self.SEATING_DEFAULT_LAYOUTS if k >= user_n)
+            chosen = candidate_sizes[0] if candidate_sizes else user_n
 
-        template_grid = []
-        for row in tpl_ws.iter_rows(values_only=True):
-            row_nums = []
-            for val in row:
-                try:
-                    row_nums.append(int(val))
-                except (ValueError, TypeError):
-                    row_nums.append(None)
-            template_grid.append(row_nums)
+            template_grid = self._make_default_template(chosen)
+            tpl_path = _os.path.join(self.project_dir, '座位表模板.xlsx')
+            self._save_template_grid(template_grid, tpl_path, chosen)
+            _os.startfile(tpl_path)
+        else:
+            tpl_wb = load_workbook(tpl_path)
+            tpl_ws = tpl_wb.active
+
+            template_grid = []
+            for row in tpl_ws.iter_rows(values_only=True):
+                row_nums = []
+                for val in row:
+                    try:
+                        row_nums.append(int(val))
+                    except (ValueError, TypeError):
+                        row_nums.append(None)
+                template_grid.append(row_nums)
+            tpl_wb.close()
 
         if not template_grid or not any(template_grid[0]):
             messagebox.showerror('模板错误', '座位表模板中没有桌号数据')
