@@ -209,6 +209,25 @@ class StudentInputDialog(tk.Toplevel):
 
 
 class SettingsDialog(tk.Toplevel):
+    NT_OPTION_3_CHOICES = [
+        ('02  攻连接段第二张（KT9→9）', '02'),
+        ('01  攻连接段大牌领头（KT9→T）', '01'),
+    ]
+    NT_OPTION_5_CHOICES = [
+        ('5a  长四（攻第四大）', '5a'),
+        ('5b  长二四（有大牌攻四 / 无大牌攻二）', '5b'),
+        ('5c  长三五（奇数攻最小 / 偶数攻第三大）', '5c'),
+    ]
+    TRUMP_OPTION_4_CHOICES = [
+        ('02  攻连接段第二张', '02'),
+        ('01  攻连接段大牌领头', '01'),
+    ]
+    TRUMP_OPTION_5_CHOICES = [
+        ('5a  长三五（奇数攻最小 / 偶数攻第三大）', '5a'),
+        ('5b  长四（攻第四大）', '5b'),
+        ('5c  长二四（有大牌攻四 / 无大牌攻二）', '5c'),
+    ]
+
     def __init__(self, parent, project_dir):
         super().__init__(parent)
         self.title('比赛设置')
@@ -237,13 +256,68 @@ class SettingsDialog(tk.Toplevel):
         ttk.Entry(penalty_frame, textvariable=self.lead_penalty_var, width=6).pack(side='left')
         ttk.Label(penalty_frame, text='IMP / 次（0 = 不扣分）').pack(side='left', padx=5)
 
+        lead_frame = ttk.LabelFrame(self, text='首引判罚规则', padding=8)
+        lead_frame.grid(row=3, column=0, columnspan=2, padx=10, pady=(15, 5), sticky='ew')
+
+        self._hint_vars = {}
+        self._build_rule_combobox(lead_frame, '无将 · 大牌带领连接张',
+                                  cfg.get('nt_option_3', '02'),
+                                  self.NT_OPTION_3_CHOICES, row=0)
+        self._build_rule_combobox(lead_frame, '无将 · 长套（四张以上）',
+                                  cfg.get('nt_option_5', '5a'),
+                                  self.NT_OPTION_5_CHOICES, row=1)
+        self._build_rule_combobox(lead_frame, '有将 · 大牌带领连接张',
+                                  cfg.get('trump_option_4', '02'),
+                                  self.TRUMP_OPTION_4_CHOICES, row=2)
+        self._build_rule_combobox(lead_frame, '有将 · 长套（四张以上）',
+                                  cfg.get('trump_option_5', '5a'),
+                                  self.TRUMP_OPTION_5_CHOICES, row=3)
+
         ttk.Label(self, text='（每场比赛的定约正确加分在成绩汇总 tab 里独立设置）', foreground='gray').grid(
-            row=3, column=0, columnspan=2, padx=10, pady=10)
+            row=4, column=0, columnspan=2, padx=10, pady=10)
 
         btn_frame = ttk.Frame(self)
-        btn_frame.grid(row=4, column=0, columnspan=2, pady=10)
+        btn_frame.grid(row=5, column=0, columnspan=2, pady=10)
         ttk.Button(btn_frame, text='保存', command=self._save).pack(side='left', padx=10)
         ttk.Button(btn_frame, text='取消', command=self.destroy).pack(side='left', padx=10)
+
+    def _build_rule_combobox(self, parent, label, value, choices, row):
+        ttk.Label(parent, text=label).grid(row=row, column=0, padx=5, pady=4, sticky='e')
+        display_vals = [c[0] for c in choices]
+        code_to_display = {c[1]: c[0] for c in choices}
+        display = code_to_display.get(value, display_vals[0])
+        combo = ttk.Combobox(parent, values=display_vals, state='readonly', width=45)
+        combo.set(display)
+        combo.grid(row=row, column=1, padx=5, pady=4, sticky='w')
+        hint_var = tk.StringVar()
+        hint_label = ttk.Label(parent, textvariable=hint_var, foreground='gray')
+        hint_label.grid(row=row, column=2, padx=5, pady=4, sticky='w')
+        if '无将' in label and '大牌带领' in label:
+            key = 'nt_option_3'
+        elif '无将' in label and '长套' in label:
+            key = 'nt_option_5'
+        elif '有将' in label and '大牌带领' in label:
+            key = 'trump_option_4'
+        else:
+            key = 'trump_option_5'
+        setattr(self, f'_combo_{key}', combo)
+        self._hint_vars[key] = hint_var
+        hint_var.set(display.split('  ', 1)[1] if '  ' in display else '')
+
+        def _on_change(*a, _combo=combo, _hint=hint_var, _choices=choices):
+            _val = _combo.get()
+            for _label, _code in _choices:
+                if _label.startswith(_val):
+                    _hint.set(_label.split('  ', 1)[1] if '  ' in _label else '')
+                    break
+        combo.bind('<<ComboboxSelected>>', _on_change)
+
+    def _resolve_code(self, combo, choices):
+        val = combo.get()
+        for label, code in choices:
+            if label.startswith(val):
+                return code
+        return choices[0][1]
 
     def _save(self):
         from . import project as p
@@ -251,6 +325,10 @@ class SettingsDialog(tk.Toplevel):
         cfg['auto_declarer_by_board'] = self.declarer_var.get()
         cfg['track_opening_lead'] = self.lead_var.get()
         cfg['lead_penalty_imp'] = self.lead_penalty_var.get()
+        cfg['nt_option_3'] = self._resolve_code(self._combo_nt_option_3, self.NT_OPTION_3_CHOICES)
+        cfg['nt_option_5'] = self._resolve_code(self._combo_nt_option_5, self.NT_OPTION_5_CHOICES)
+        cfg['trump_option_4'] = self._resolve_code(self._combo_trump_option_4, self.TRUMP_OPTION_4_CHOICES)
+        cfg['trump_option_5'] = self._resolve_code(self._combo_trump_option_5, self.TRUMP_OPTION_5_CHOICES)
         p.save_project_config(self.project_dir, cfg)
         self.destroy()
 

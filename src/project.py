@@ -1,15 +1,13 @@
-﻿import os
+﻿import json
+import os
 import re
-import json
-import shutil
 
 import openpyxl
 
-from .contract import parse_declarer_result, parse_contract, parse_result, calc_score, calc_imp
-from .vp import calc_vp
-from .rotation import declarer_of, empty_seat_of, simulate_rotation, SEATS, PARTNER
 from . import students as students_module
-
+from .contract import calc_imp
+from .rotation import declarer_of
+from .vp import calc_vp
 
 PROJECT_CONFIG_FILENAME = 'project.json'
 
@@ -39,6 +37,10 @@ def init_project(project_dir):
             'last_match_number': 0,
             'score_summary_filename': _default_score_summary_filename(project_dir),
             'hw_total_boards': 8,
+            'nt_option_3': '02',
+            'nt_option_5': '5a',
+            'trump_option_4': '02',
+            'trump_option_5': '5a',
         }
         with open(config_path, 'w', encoding='utf-8') as f:
             json.dump(config, f, ensure_ascii=False, indent=2)

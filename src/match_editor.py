@@ -2,13 +2,12 @@
 import re
 import tkinter as tk
 from tkinter import ttk, messagebox
+
 from openpyxl import load_workbook, Workbook
 from openpyxl.styles import Font, Alignment
-from openpyxl.utils import get_column_letter
 
 from .formats import (
     BOARD_FONT_SIZE, GRADE_FONT_SIZE, BOARD_COL_WIDTHS, GRADE_COL_WIDTHS,
-    apply_board_format, apply_grade_format, CENTER_ALIGN,
 )
 
 DIRS = ['N', 'E', 'S', 'W']
@@ -887,8 +886,9 @@ class MatchEditorWindow(tk.Toplevel):
 
     def _auto_check_all_lead_ok(self):
         from .pbn_reader import is_lead_out_of_hand, lead_seat
-        from .opening_lead import check_lead
+        from .opening_lead import check_lead, load_rules_from_config
         from .contract import parse_declarer_result
+        load_rules_from_config(self.cfg)
         changed = set()
         skipped = 0
         penalties = self.data.setdefault('penalties', [])
@@ -1643,7 +1643,6 @@ class MatchEditorWindow(tk.Toplevel):
             self._build_board_first_tab(new_bn)
 
     def _build_board_first_tab(self, board_num):
-        from . import pbn_reader as pbn
 
         frame = ttk.Frame(self.board_notebook, padding=6)
         self.board_notebook.add(frame, text='牌%d' % board_num)
