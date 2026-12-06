@@ -1922,6 +1922,108 @@ class MatchEditorWindow(tk.Toplevel):
         self._renumber_tables()
         self._refresh_count_labels()
 
+    def _gen_seating_chart(self):
+        import os as _os
+        from openpyxl import load_workbook
+        from openpyxl.styles import Alignment, Font
+
+        template_paths = [
+            _os.path.join(self.project_dir, '座位表模板.xlsx'),
+            r'C:\新睿\example\座位表模板.xlsx',
+        ]
+        tpl_path = None
+        for p in template_paths:
+            if _os.path.isfile(p):
+                tpl_path = p
+                break
+        if tpl_path is None:
+            messagebox.showerror('找不到模板',
+                                 '座位表模板未找到。请在项目目录下放"座位表模板.xlsx"。')
+            return
+
+        tpl_wb = load_workbook(tpl_path)
+        tpl_ws = tpl_wb.active
+
+        template_grid = []
+        for row in tpl_ws.iter_rows(values_only=True):
+            row_nums = []
+            for val in row:
+                try:
+                    row_nums.append(int(val))
+                except (ValueError, TypeError):
+                    row_nums.append(None)
+            template_grid.append(row_nums)
+
+        if not template_grid or not any(template_grid[0]):
+            messagebox.showerror('模板错误', '座位表模板中没有桌号数据')
+            return
+
+        max_col_tpl = max(len(r) for r in template_grid)
+        for r in template_grid:
+            while len(r) < max_col_tpl:
+                r.append(None)
+
+        seating_wb = openpyxl.Workbook()
+        seating_ws = seating_wb.active
+        seating_ws.title = '座位表'
+
+        pos_to_key = {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}
+        for tr, row in enumerate(template_grid):
+            for tc, table_num in enumerate(row):
+                if table_num is None:
+                    continue
+                table_info = None
+                for t in self.data.get('tables', []):
+                    if t['table_num'] == table_num:
+                        table_info = t
+                        break
+                if table_info is None:
+                    continue
+
+                base_r = 2 * tr + 1
+                base_c = 2 * tc + 1
+                cell_map = {
+                    (base_r, base_c):     'W',
+                    (base_r, base_c + 1): 'N',
+                    (base_r + 1, base_c): 'S',
+                    (base_r + 1, base_c + 1): 'E',
+                }
+                for (rr, cc), pos in cell_map.items():
+                    name = (table_info.get(pos_to_key[pos]) or '').strip()
+                    seating_ws.cell(row=rr, column=cc, value=name)
+
+        max_r = 2 * len(template_grid)
+        max_c = 2 * max_col_tpl
+        for rr in range(1, max_r + 1):
+            for cc in range(1, max_c + 1):
+                cell = seating_ws.cell(row=rr, column=cc)
+                cell.alignment = Alignment(horizontal='center', vertical='center')
+                cell.font = Font(size=26)
+                cell.border = openpyxl.styles.Border(
+                    left=openpyxl.styles.Side(style='thin'),
+                    right=openpyxl.styles.Side(style='thin'),
+                    top=openpyxl.styles.Side(style='thin'),
+                    bottom=openpyxl.styles.Side(style='thin'),
+                )
+        for rr in range(1, max_r + 1):
+            seating_ws.row_dimensions[rr].height = 33
+        for cc in range(1, max_c + 1):
+            seating_ws.column_dimensions[openpyxl.utils.get_column_letter(cc)].width = 15
+
+        out_dir = _os.path.join(self.project_dir, '座位表')
+        _os.makedirs(out_dir, exist_ok=True)
+        out_path = _os.path.join(out_dir, '%d座位表.xlsx' % self.match_number)
+        seating_wb.save(out_path)
+        tpl_wb.close()
+        seating_wb.close()
+
+        messagebox.showinfo('生成成功',
+                            '座位表已生成：\n%s\n\n桌数: %d（模板中 %d 个位置已填充）' % (
+                                out_path,
+                                self.tables_count,
+                                sum(1 for r in template_grid for v in r if v is not None),
+                            ))
+
     def _renumber_tables(self):
         row_list = []
         for item_iid in self.tables_tree.get_children():
@@ -2049,6 +2151,7 @@ class MatchEditorWindow(tk.Toplevel):
         ttk.Entry(edit_btn_frame, textvariable=self.add_tables_var, width=5).pack(side='left', padx=3)
         ttk.Button(edit_btn_frame, text='桌', command=self._add_tables).pack(side='left', padx=3)
         ttk.Button(edit_btn_frame, text='删除选中桌', command=self._delete_selected_tables).pack(side='left', padx=10)
+        ttk.Button(edit_btn_frame, text='生成座位表Excel', command=self._gen_seating_chart).pack(side='left', padx=5)
 
     def _edit_table(self):
         sel = self.tables_tree.selection()
