@@ -43,3 +43,12 @@
 - 完成改动并更新文档后，再 `git add -A && git commit`
 - **如果不特殊说明，提交后一律 `git push` 推送远程**
 - commit message 要写清楚改了什么（不要写 "fix bug" 这种模糊描述）
+
+## 文件长度软限制
+
+单个 Python 源文件超过 **1000 行**时，视为触发软限制，必须在继续添加代码之前考虑拆分：
+
+- **优先拆分 GUI 对话框类**：所有 `tk.Toplevel` 对话框集中到 `gui_dialogs.py`（目前已有 `NewProjectDialog`，后续新增的对话框也放这里）
+- **提取工具函数**：纯函数（不依赖窗口状态）可以提取到独立模块（如 `contract.py`、`vp.py`、`formats.py` 已有的做法）
+- **不要拆核心逻辑类**：`MatchEditorWindow` 等主窗口类保持完整，但如果其中某个 Tab 的方法特别多，可以单独考虑
+- **避免循环依赖**：拆分后检查 `import` 关系，模块 A import B，B 就不能 import A

@@ -67,3 +67,22 @@ def apply_summary_format(ws, sheet_name):
         for cell in row:
             cell.font = _font(size, bold=(cell.row == 1))
             cell.alignment = CENTER_ALIGN
+
+DIRS = ['N', 'E', 'S', 'W']
+PARTNER = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}
+
+
+def pinyin_key(name):
+    try:
+        from pypinyin import lazy_pinyin
+        return ''.join(lazy_pinyin(name))
+    except Exception:
+        return name
+
+
+def declarer_by_board(board_num):
+    return DIRS[(board_num - 1) % 4]
+
+
+def lead_seat(declarer):
+    return DIRS[(DIRS.index(declarer) + 1) % 4]

@@ -5,10 +5,10 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill
 from openpyxl.utils import get_column_letter
 
+from .formats import DIRS, PARTNER
+
 
 SUIT_SYMBOLS = {'S': '♠', 'H': '♥', 'D': '♦', 'C': '♣'}
-DIRS = ['N', 'E', 'S', 'W']
-PARTNER = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}
 
 
 def pbn_path_for_match(project_dir, match_number):
