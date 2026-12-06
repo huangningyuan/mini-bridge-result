@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 from .formats import DIRS, lead_seat, declarer_by_board
 from .result_parser import (
     _detect_format, _parse_contract_part, _parse_full_contract,
-    _strip_penalty_desc, _normalize_old_penalties,
+    _strip_penalty_desc, _normalize_old_penalties, _has_result_suffix,
 )
 from .contract import calc_score, calc_imp, score_to_trick_diff, format_result_string
 from .project import get_match_path, load_project_config
