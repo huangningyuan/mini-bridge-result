@@ -22,3 +22,8 @@
 - 项目根路径由 `data/global_config.json` 中的 `current_project_dir` 字段确定，不要硬编码猜测
 - 比赛数据在 `{项目目录}/成绩/matchN.xlsx`
 - 牌型表在 `{项目目录}/牌型表/` 下的 pbn 文件
+
+## Git 提交约定
+
+- 完成改动后，先更新文档（如有需要），再 `git add -A && git commit`
+- **如果不特殊说明，提交后一律 `git push` 推送远程**
