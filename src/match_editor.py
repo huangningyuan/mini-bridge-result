@@ -3190,6 +3190,15 @@ class TableRosterDialog(tk.Toplevel):
                 current = t
                 break
 
+        self._occupied_names = set()
+        for t in existing_data.get('tables', []):
+            if t['table_num'] == table_num:
+                continue
+            for key in ('north', 'south', 'east', 'west'):
+                v = (t.get(key) or '').strip()
+                if v:
+                    self._occupied_names.add(v)
+
         ttk.Label(self, text='桌 %d' % table_num, font=('', 12, 'bold')).grid(
             row=0, column=0, columnspan=4, pady=10)
 
@@ -3290,7 +3299,8 @@ class TableRosterDialog(tk.Toplevel):
                 v = self.vars[other_pos].get().strip()
                 if v:
                     others.append(v)
-        other_set = set(others)
+        current_val = self.vars[pos].get().strip()
+        excluded = set(others) | self._occupied_names
 
         partner_pos = self.PARTNER_MAP[pos]
         partner_val = self.vars[partner_pos].get().strip()
@@ -3298,11 +3308,14 @@ class TableRosterDialog(tk.Toplevel):
         options = []
         if partner_val and partner_val in self.active_partners:
             suggested = self.active_partners[partner_val]
-            if suggested not in other_set and suggested != self.vars[pos].get().strip():
+            if suggested not in excluded and suggested != current_val:
                 options.append(suggested)
 
-        remaining = [s for s in self.all_students if s not in other_set and s not in options]
+        remaining = [s for s in self.all_students
+                     if s not in excluded and s not in options]
         options.extend(remaining)
+        if current_val and current_val not in options:
+            options.insert(0, current_val)
         return [''] + options
 
     def _ok(self):
