@@ -3846,6 +3846,7 @@ class AddPartnerDialog(tk.Toplevel):
         self.result = None
         self.transient(parent)
         self.grab_set()
+        self._parent = parent
 
         ttk.Label(self, text=f'还有 {available_count} 个未搭档的学生，从中选择两人组成新搭档',
                   foreground='gray').grid(row=0, column=0, columnspan=2, padx=10, pady=(10, 5))
@@ -3873,11 +3874,10 @@ class AddPartnerDialog(tk.Toplevel):
         self.update_idletasks()
         w = self.winfo_width()
         h = self.winfo_height()
-        parent = self.transient()
-        if parent:
-            x = parent.winfo_rootx() + (parent.winfo_width() - w) // 2
-            y = parent.winfo_rooty() + (parent.winfo_height() - h) // 2
-            self.geometry(f'+{x}+{y}')
+        p = self._parent
+        x = p.winfo_rootx() + (p.winfo_width() - w) // 2
+        y = p.winfo_rooty() + (p.winfo_height() - h) // 2
+        self.geometry(f'+{x}+{y}')
 
     def _ok(self):
         p1 = self.cb1.get().strip()
