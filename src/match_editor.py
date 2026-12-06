@@ -2461,21 +2461,31 @@ class MatchEditorWindow(tk.Toplevel):
             ns_final = ns_imp_sum + total_ns_adj - ns_lead
             ew_final = ew_imp_sum + total_ew_adj - ew_lead
 
-            settle = table_info.get('settle_boards', 4) or 4
-            try:
-                ns_vp, _ = calc_vp(ns_final, settle)
-                ew_vp, _ = calc_vp(ew_final, settle)
-            except Exception:
-                ns_vp, ew_vp = 0, 0
+            if 'settle_boards' in table_info and table_info.get('settle_boards') is not None:
+                settle = int(table_info['settle_boards'])
+            else:
+                settle = completed
 
             tag = 'odd' if (tn - 1) % 2 == 1 else 'even'
+            if settle <= 0:
+                ns_imp_disp = ew_imp_disp = ''
+                ns_vp_disp = ew_vp_disp = ''
+            else:
+                try:
+                    ns_vp, _ = calc_vp(ns_final, settle)
+                    ew_vp, _ = calc_vp(ew_final, settle)
+                except Exception:
+                    ns_vp, ew_vp = 0, 0
+                ns_imp_disp, ew_imp_disp = ns_final, ew_final
+                ns_vp_disp, ew_vp_disp = round(ns_vp, 2), round(ew_vp, 2)
+
             self._grade_tree.insert('', 'end', iid=str(tn), values=(
                 tn,
                 table_info.get('north', ''), table_info.get('south', ''),
                 table_info.get('east', ''), table_info.get('west', ''),
-                ns_final, ew_final,
+                ns_imp_disp, ew_imp_disp,
                 total_ns_adj, total_ew_adj,
-                round(ns_vp, 2), round(ew_vp, 2),
+                ns_vp_disp, ew_vp_disp,
                 completed,
                 settle,
             ), tags=(tag,))
@@ -2540,10 +2550,14 @@ class MatchEditorWindow(tk.Toplevel):
             val = entry.get().strip()
             try:
                 v = int(val)
-                if v < 1:
+                if v < 0:
                     raise ValueError
             except ValueError:
-                v = 4
+                done_str = self._grade_tree.set(row_id, 'done')
+                try:
+                    v = int(done_str) if done_str else 0
+                except ValueError:
+                    v = 0
             table_info = self.data['tables'][int(row_id) - 1] if int(row_id) - 1 < len(self.data['tables']) else {}
             table_info['settle_boards'] = v
             self._grade_tree.set(row_id, col_name, str(v))
@@ -2925,13 +2939,22 @@ class MatchEditorWindow(tk.Toplevel):
             ns_final = ns_imp_sum + total_ns_adj - ns_lead_total
             ew_final = ew_imp_sum + total_ew_adj - ew_lead_total
 
-            settle_boards = table_info.get('settle_boards', 4) or 4
+            if 'settle_boards' in table_info and table_info.get('settle_boards') is not None:
+                settle_boards = int(table_info['settle_boards'])
+            else:
+                settle_boards = completed
 
-            try:
-                ns_vp_val, _ = calc_vp(ns_final, settle_boards)
-                ew_vp_val, _ = calc_vp(ew_final, settle_boards)
-            except Exception:
-                ns_vp_val, ew_vp_val = 0, 0
+            if settle_boards <= 0:
+                ns_final_val = ew_final_val = None
+                ns_vp_val = ew_vp_val = None
+            else:
+                try:
+                    ns_vp_val, _ = calc_vp(ns_final, settle_boards)
+                    ew_vp_val, _ = calc_vp(ew_final, settle_boards)
+                except Exception:
+                    ns_vp_val, ew_vp_val = 0, 0
+                ns_final_val = ns_final
+                ew_final_val = ew_final
 
             r = tn + 1
             grade_ws.cell(r, 1, tn)
@@ -2939,12 +2962,12 @@ class MatchEditorWindow(tk.Toplevel):
             grade_ws.cell(r, 3, table_info.get('south', ''))
             grade_ws.cell(r, 4, table_info.get('east', ''))
             grade_ws.cell(r, 5, table_info.get('west', ''))
-            grade_ws.cell(r, 6, ns_final)
-            grade_ws.cell(r, 7, ew_final)
+            grade_ws.cell(r, 6, ns_final_val)
+            grade_ws.cell(r, 7, ew_final_val)
             grade_ws.cell(r, 8, total_ns_adj)
             grade_ws.cell(r, 9, total_ew_adj)
-            grade_ws.cell(r, 10, round(ns_vp_val, 2))
-            grade_ws.cell(r, 11, round(ew_vp_val, 2))
+            grade_ws.cell(r, 10, round(ns_vp_val, 2) if ns_vp_val is not None else None)
+            grade_ws.cell(r, 11, round(ew_vp_val, 2) if ew_vp_val is not None else None)
             grade_ws.cell(r, 12, completed)
             grade_ws.cell(r, 13, settle_boards)
 
