@@ -3210,20 +3210,25 @@ class TableRosterDialog(tk.Toplevel):
 
         self._refresh_all_values()
 
-        self.three_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(self, text='三人桌（留空空位=明手位置）', variable=self.three_var).grid(
+        self.three_var = tk.BooleanVar(value=bool((current or {}).get('three_person')))
+        ttk.Checkbutton(self, text='三人桌（留空空位=明手位置）', variable=self.three_var,
+                        command=self._toggle_start_board).grid(
             row=5, column=0, columnspan=4, padx=10, pady=10, sticky='w')
 
-        ttk.Label(self, text='起始牌号:').grid(row=6, column=0, padx=10, pady=5, sticky='e')
-        self.start_var = tk.StringVar(value='1')
-        ttk.Entry(self, textvariable=self.start_var, width=8).grid(row=6, column=1, sticky='w')
-        ttk.Label(self, text='（三人桌必须填，表示这桌第一副拿到的牌号）', foreground='gray').grid(
-            row=6, column=2, columnspan=2, sticky='w')
+        self._start_row_widgets = [
+            ttk.Label(self, text='起始牌号:'),
+            tk.StringVar(value=str((current or {}).get('start_board', '1'))),
+            None,
+            ttk.Label(self, text='（三人桌必须填，表示这桌第一副拿到的牌号）', foreground='gray'),
+        ]
+        self.start_var = self._start_row_widgets[1]
 
         btn_frame = ttk.Frame(self)
         btn_frame.grid(row=7, column=0, columnspan=4, pady=20)
         ttk.Button(btn_frame, text='确定', command=self._ok).pack(side='left', padx=10)
         ttk.Button(btn_frame, text='取消', command=self.destroy).pack(side='left', padx=10)
+
+        self._toggle_start_board()
 
     def _get_students(self):
         from . import students as s
@@ -3254,6 +3259,21 @@ class TableRosterDialog(tk.Toplevel):
             return partners
         except Exception:
             return {}
+
+    def _toggle_start_board(self):
+        show = self.three_var.get()
+        lbl, var, _, hint = self._start_row_widgets
+        if show:
+            lbl.grid(row=6, column=0, padx=10, pady=5, sticky='e')
+            if self._start_row_widgets[2] is None:
+                self._start_row_widgets[2] = ttk.Entry(self, textvariable=var, width=8)
+            self._start_row_widgets[2].grid(row=6, column=1, sticky='w')
+            hint.grid(row=6, column=2, columnspan=2, sticky='w')
+        else:
+            lbl.grid_remove()
+            if self._start_row_widgets[2] is not None:
+                self._start_row_widgets[2].grid_remove()
+            hint.grid_remove()
 
     def _refresh_all_values(self):
         for pos in ('N', 'S', 'E', 'W'):
