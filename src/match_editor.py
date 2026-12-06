@@ -1573,7 +1573,7 @@ class MatchEditorWindow(tk.Toplevel):
             ))
             for bn in range(1, self.boards_count + 1):
                 tab_info = self._board_trees.get(bn)
-                if tab_info:
+                if tab_info and tab_info['tree'].exists(str(tn)):
                     old_vals = list(tab_info['tree'].item(str(tn), 'values'))
                     old_vals[1] = n
                     old_vals[2] = s
