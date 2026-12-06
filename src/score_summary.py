@@ -54,6 +54,13 @@ def _sort_data_rows(ws, header_row, data_end_row, sort_col, reverse=True):
 
 
 def sync_score_summary(project_dir):
+    from src.project import load_project_config
+
+    cfg = load_project_config(project_dir)
+    track_lead = cfg.get('track_opening_lead', True)
+    lead_penalty = cfg.get('lead_penalty_imp', 1)
+    need_lead_sheet = track_lead and lead_penalty > 0
+
     summary_path = Path(get_score_summary_path(project_dir))
 
     if not summary_path.exists():
@@ -61,7 +68,8 @@ def sync_score_summary(project_dir):
         wb.remove(wb.active)
         wb.create_sheet('课堂打牌')
         wb.create_sheet('定约选择')
-        wb.create_sheet('首引')
+        if need_lead_sheet:
+            wb.create_sheet('首引')
         wb.create_sheet('课后练习')
         wb.create_sheet('课后练习完成')
         _init_homework_sheets(wb)
@@ -72,14 +80,23 @@ def sync_score_summary(project_dir):
 
     wb = load_workbook(str(summary_path))
 
+    if need_lead_sheet and '首引' not in wb.sheetnames:
+        wb.create_sheet('首引')
+
     _sync_table_play(wb, all_data, match_nums)
     _sync_contract_rate(wb, all_data, match_nums)
-    _sync_lead_errors(wb, all_data, match_nums)
+    if need_lead_sheet and '首引' in wb.sheetnames:
+        _sync_lead_errors(wb, all_data, match_nums)
 
-    for name in ['课堂打牌', '定约选择', '首引']:
+    for name in ['课堂打牌', '定约选择']:
         ws = wb[name]
         _prune_extra_match_cols(ws, match_nums)
         apply_summary_format(ws, name)
+
+    if need_lead_sheet and '首引' in wb.sheetnames:
+        ws = wb['首引']
+        _prune_extra_match_cols(ws, match_nums)
+        apply_summary_format(ws, '首引')
 
     _recompute_homework_totals(wb, project_dir)
 

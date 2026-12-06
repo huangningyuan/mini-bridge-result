@@ -448,7 +448,7 @@ def load_match_data(project_dir, match_number):
                     bm = re.match(r'^定约正确加分\s*[:：]\s*(-?\d+)', s)
                     if bm:
                         data['contract_correct_bonus'] = int(bm.group(1))
-                    elif '首引牌张不在首攻人手中' not in s:
+                    elif s not in ('NS调整分', 'EW调整分', 'NSVP', 'EWVP'):
                         data['penalties'].append(s)
 
     pstats_header = None
@@ -799,7 +799,6 @@ class MatchEditorWindow(tk.Toplevel):
         pbn_path = pbn.pbn_path_for_match(project_dir, match_number)
         self.pbn_boards = pbn.parse_pbn_file(pbn_path) if pbn_path else {}
 
-        self._auto_detect_bad_hand()
         self.active_partners = self._load_active_partners()
 
         self._build_ui()
@@ -853,9 +852,9 @@ class MatchEditorWindow(tk.Toplevel):
         return n, s, e, w
 
     def _auto_detect_bad_hand(self):
-        """自动检测 lead_ok 未填且首引牌张不在首攻人手中的情况，标记为 bad_hand。"""
         from .pbn_reader import is_lead_out_of_hand
-        changed = 0
+        changed = set()
+        existing = set(p for p in self.data.get('penalties', []) if '首引牌张不在首攻人手中' in p)
         for bn in range(1, self.boards_count + 1):
             board_info = self.data['boards'].get(bn, {})
             pbn_board = self.pbn_boards.get(bn)
@@ -875,9 +874,105 @@ class MatchEditorWindow(tk.Toplevel):
                     continue
                 if is_lead_out_of_hand(pbn_board, decl, lead):
                     row['lead_ok'] = 'bad_hand'
-                    changed += 1
+                    changed.add((bn, tn))
+                    penalty_line = '第%d桌第%d副首引牌张不在首攻人手中，NS-1 EW-1' % (tn, bn)
+                    if penalty_line not in existing:
+                        self.data.setdefault('penalties', []).append(penalty_line)
+                        existing.add(penalty_line)
         if changed:
-            print('[自动检测] 发现 %d 处首引牌张不在首攻人手中，已标记为手外' % changed)
+            print('[自动检测] 发现 %d 处首引牌张不在首攻人手中，已标记为手外' % len(changed))
+            for bn, tn in changed:
+                self._refresh_board_tree_row(bn, tn)
+                self._refresh_table_tree_row(tn, bn)
+
+    def _auto_check_all_lead_ok(self):
+        from .pbn_reader import is_lead_out_of_hand, lead_seat
+        from .opening_lead import check_lead
+        from .contract import parse_declarer_result
+        changed = set()
+        skipped = 0
+        penalties = self.data.setdefault('penalties', [])
+        for bn in range(1, self.boards_count + 1):
+            board_info = self.data['boards'].get(bn, {})
+            pbn_board = self.pbn_boards.get(bn)
+            if not pbn_board:
+                continue
+            table_rows = board_info.get('table_rows', {})
+            for tn, row in table_rows.items():
+                if row.get('skip'):
+                    continue
+                lead = row.get('lead', '') or ''
+                ci_raw = row.get('contract_input', '') or ''
+                if not lead or not ci_raw:
+                    skipped += 1
+                    continue
+                if len(ci_raw.strip()) == 1 and ci_raw.strip() in 'NESW':
+                    skipped += 1
+                    continue
+                try:
+                    decl, level, suit, _ = parse_declarer_result(ci_raw)
+                except Exception:
+                    skipped += 1
+                    continue
+                if not decl or decl not in 'NESW':
+                    skipped += 1
+                    continue
+                if is_lead_out_of_hand(pbn_board, decl, lead):
+                    new_val = 'bad_hand'
+                else:
+                    leader = lead_seat(decl)
+                    leader_hand = pbn_board.get('deal', {}).get('hands', {}).get(leader, {})
+                    if not leader_hand:
+                        skipped += 1
+                        continue
+                    result, _ = check_lead(leader_hand, suit, lead)
+                    new_val = result if result else 'ok'
+                old_val = row.get('lead_ok')
+                if old_val != new_val:
+                    row['lead_ok'] = new_val
+                    changed.add((bn, tn))
+                    penalty_line = '第%d桌第%d副首引牌张不在首攻人手中，NS-1 EW-1' % (tn, bn)
+                    if new_val == 'bad_hand':
+                        if penalty_line not in penalties:
+                            penalties.append(penalty_line)
+                    elif old_val == 'bad_hand':
+                        if penalty_line in penalties:
+                            penalties.remove(penalty_line)
+        if changed:
+            for bn, tn in changed:
+                self._refresh_board_tree_row(bn, tn)
+                self._refresh_table_tree_row(tn, bn)
+        msg = '自动判罚完成：%d 处更新，%d 处跳过（无定约/无首引/PBN缺失）' % (len(changed), skipped)
+        messagebox.showinfo('自动判罚首引', msg)
+        self._refresh_grade()
+
+    def _clear_all_lead_ok(self):
+        changed = set()
+        bad_hand_penalties_to_remove = []
+        for bn in range(1, self.boards_count + 1):
+            board_info = self.data['boards'].get(bn, {})
+            table_rows = board_info.get('table_rows', {})
+            for tn, row in table_rows.items():
+                if row.get('skip'):
+                    continue
+                if row.get('lead_ok') is not None:
+                    if row.get('lead_ok') == 'bad_hand':
+                        bad_hand_penalties_to_remove.append(
+                            '第%d桌第%d副首引牌张不在首攻人手中，NS-1 EW-1' % (tn, bn))
+                    row['lead_ok'] = None
+                    changed.add((bn, tn))
+        if bad_hand_penalties_to_remove:
+            penalties = self.data.setdefault('penalties', [])
+            for pl in bad_hand_penalties_to_remove:
+                if pl in penalties:
+                    penalties.remove(pl)
+        if changed:
+            for bn, tn in changed:
+                self._refresh_board_tree_row(bn, tn)
+                self._refresh_table_tree_row(tn, bn)
+        msg = '已清除 %d 处首引判罚结果' % len(changed)
+        messagebox.showinfo('清除首引判罚', msg)
+        self._refresh_grade()
 
     def _on_board_motion(self, event, board_num):
         sel_info = self._board_trees.get(board_num)
@@ -2106,6 +2201,13 @@ class MatchEditorWindow(tk.Toplevel):
         ttk.Button(bonus_bar, text='应用', command=self._apply_bonus).pack(side='left', padx=5)
         ttk.Label(bonus_bar, text='说明：定约正确的一方每副牌加 N IMP，N 由上方设定', foreground='gray').pack(side='left', padx=10)
 
+        lead_bar = ttk.Frame(frame)
+        lead_bar.pack(fill='x', pady=(0, 5))
+        ttk.Label(lead_bar, text='首引自动判罚：').pack(side='left')
+        ttk.Button(lead_bar, text='自动判罚首引', command=self._auto_check_all_lead_ok).pack(side='left', padx=5)
+        ttk.Button(lead_bar, text='清除首引判罚', command=self._clear_all_lead_ok).pack(side='left', padx=5)
+        ttk.Label(lead_bar, text='自动判罚 = 遍历所有桌/副牌，规则同 opening_lead.py，直接覆盖原 lead_ok', foreground='gray').pack(side='left', padx=10)
+
         top_frame = ttk.LabelFrame(frame, text='桌数据汇总（双击结算副数可编辑）', padding=6)
         top_frame.pack(fill='both', expand=True)
 
@@ -2166,7 +2268,9 @@ class MatchEditorWindow(tk.Toplevel):
                                     for tn in range(1, self.tables_count + 1)}
 
         self._refresh_grade()
+        self._auto_detect_bad_hand()
         self._init_penalty_tree()
+        self._refresh_grade()
 
     def _compute_adjustments(self):
         from .pbn_reader import lead_seat
@@ -2214,11 +2318,18 @@ class MatchEditorWindow(tk.Toplevel):
             raw_pair = raw_adj_map.get(tn, (0, 0))
             raw_ns = raw_pair[0] if isinstance(raw_pair, tuple) else 0
             raw_ew = raw_pair[1] if isinstance(raw_pair, tuple) else 0
+            exp_ns = raw_ns - auto_ns
+            exp_ew = raw_ew - auto_ew
             self._grade_auto_adj[tn] = {
                 'auto_ns': auto_ns, 'auto_ew': auto_ew,
                 'raw_ns': raw_ns, 'raw_ew': raw_ew,
-                'exp_ns': raw_ns - auto_ns, 'exp_ew': raw_ew - auto_ew,
+                'exp_ns': exp_ns, 'exp_ew': exp_ew,
             }
+
+            if raw_pair != (0, 0) or raw_adj_map:
+                if not hasattr(self, '_grade_inferred_exp'):
+                    self._grade_inferred_exp = {}
+                self._grade_inferred_exp[tn] = (exp_ns, exp_ew)
 
         if self.data.get('_is_old_format') == 'old':
             self.data['penalties'] = _normalize_old_penalties(
@@ -2228,6 +2339,7 @@ class MatchEditorWindow(tk.Toplevel):
             )
             self.data.pop('_is_old_format', None)
 
+        self.data['_raw_adj_for_bonus'] = {}
         self._grade_manual_penalty_adj = self._parse_manual_penalties()
 
     def _resolve_single_penalty(self, tn, raw_single):
@@ -2251,10 +2363,10 @@ class MatchEditorWindow(tk.Toplevel):
         return raw_single, raw_single
 
     def _parse_manual_penalties(self):
-        """解析 penalties 列表，返回每桌 [ns_adj, ew_adj]。
-        规范化后所有处罚都是 '第X桌 [描述] NSx EWy' 格式，直接读取即可。"""
         result = {tn: [0, 0] for tn in range(1, self.tables_count + 1)}
         for p in self.data.get('penalties', []):
+            if '首引牌张不在首攻人手中' in p:
+                continue
             table_nums = _extract_table_nums(p)
             if not table_nums:
                 continue
@@ -2454,8 +2566,6 @@ class MatchEditorWindow(tk.Toplevel):
 
         covered_tables = set()
         for line in self.data.get('penalties', []):
-            if '首引牌张不在首攻人手中' in line:
-                continue
             table_nums = _extract_table_nums(line)
             if not table_nums:
                 continue
@@ -2467,17 +2577,20 @@ class MatchEditorWindow(tk.Toplevel):
                 self._penalty_tree.insert('', 'end', values=(str(tn), desc, disp_ns, disp_ew))
                 covered_tables.add(tn)
 
-        if hasattr(self, '_grade_auto_adj'):
-            for tn in range(1, self.tables_count + 1):
-                if tn in covered_tables:
-                    continue
+        inferred = getattr(self, '_grade_inferred_exp', {})
+        for tn in range(1, self.tables_count + 1):
+            if tn in covered_tables:
+                continue
+            if tn in inferred:
+                exp_ns, exp_ew = inferred[tn]
+            else:
                 info = self._grade_auto_adj.get(tn, {})
                 exp_ns = info.get('exp_ns', 0)
                 exp_ew = info.get('exp_ew', 0)
-                if exp_ns != 0 or exp_ew != 0:
-                    disp_ns = str(exp_ns) if exp_ns != 0 else ''
-                    disp_ew = str(exp_ew) if exp_ew != 0 else ''
-                    self._penalty_tree.insert('', 'end', values=(str(tn), '', disp_ns, disp_ew))
+            if exp_ns != 0 or exp_ew != 0:
+                disp_ns = str(exp_ns) if exp_ns != 0 else ''
+                disp_ew = str(exp_ew) if exp_ew != 0 else ''
+                self._penalty_tree.insert('', 'end', values=(str(tn), '', disp_ns, disp_ew))
 
     @staticmethod
     def _strip_penalty_metadata(line):
@@ -2527,6 +2640,13 @@ class MatchEditorWindow(tk.Toplevel):
         entry.bind('<Escape>', on_cancel)
 
     def _apply_penalties(self):
+        old_bad_hand_keys = set()
+        for p in self.data.get('penalties', []):
+            if '首引牌张不在首攻人手中' in p:
+                m = re.search(r'第(\d+)桌.*?第(\d+)副', p)
+                if m:
+                    old_bad_hand_keys.add((int(m.group(2)), int(m.group(1))))
+
         self.data['penalties'] = []
         for item in self._penalty_tree.get_children():
             vals = self._penalty_tree.item(item, 'values')
@@ -2545,6 +2665,24 @@ class MatchEditorWindow(tk.Toplevel):
             line = ' '.join(parts) if parts else None
             if line:
                 self.data['penalties'].append(line)
+
+        new_bad_hand_keys = set()
+        for p in self.data.get('penalties', []):
+            if '首引牌张不在首攻人手中' in p:
+                m = re.search(r'第(\d+)桌.*?第(\d+)副', p)
+                if m:
+                    new_bad_hand_keys.add((int(m.group(2)), int(m.group(1))))
+
+        removed = old_bad_hand_keys - new_bad_hand_keys
+        if removed:
+            for bn, tn in removed:
+                board_info = self.data['boards'].get(bn, {})
+                row = board_info.get('table_rows', {}).get(tn, {})
+                if row.get('lead_ok') == 'bad_hand':
+                    row['lead_ok'] = None
+                    self._refresh_board_tree_row(bn, tn)
+                    self._refresh_table_tree_row(tn, bn)
+
         self._grade_manual_penalty_adj = self._parse_manual_penalties()
         self._refresh_grade()
 
@@ -2806,9 +2944,6 @@ class MatchEditorWindow(tk.Toplevel):
 
         penalty_row = self.tables_count + 3
         penalty_end = penalty_row
-        for p in auto_penalties:
-            grade_ws.cell(penalty_end, 1, p)
-            penalty_end += 1
         for p in self.data.get('penalties', []):
             grade_ws.cell(penalty_end, 1, p)
             penalty_end += 1

@@ -179,7 +179,9 @@ matchN.xlsx
 **GUI 操作方式（成绩汇总 Tab）：**
 - 处罚区是四列 Treeview（桌号 / 处罚内容 / NS调整分 / EW调整分），双击单元格可编辑
 - "添加行" / "删除选中" 按钮管理处罚行
-- "应用处罚" 按钮点击时，自动过滤 bad_hand 自动生成的旧行（文本含 `首引牌张不在首攻人手中` 的自动处罚行不会被解析成手动处罚，避免重复扣分）
+- **bad_hand 自动进 penalties**：`_auto_detect_bad_hand()` 检测到后直接追加 `第N桌第N副首引牌张不在首攻人手中，NS-1 EW-1` 到 `data['penalties']`，用户也可以在判罚栏看到、编辑、删除这条
+- "应用处罚" 按钮会同步双向：① penalties 文本重新解析到 UI 表格 ② 如果用户从判罚栏删除了 bad_hand 条目 → 对应的 lead_ok 自动变回 None（扣分也随之取消）
+- **注意**：`_parse_manual_penalties()` 解析 penalties 时会跳过含 `首引牌张不在首攻人手中` 的行，避免和 `bad_hand_adj`（从 lead_ok='bad_hand' 来）双倍扣分
 - 保存时写入 Excel 格式：`第3桌 裁判裁定 NS+1 EW-2`（自动拼接）
 
 **解析规则：**
@@ -732,6 +734,8 @@ ew_vp = calc_vp(ew_final_imp, settle_boards)   # 负值自动交换胜负方
 
 ### 7.4 首引（按个人统计）
 
+**条件创建：** 仅当项目配置 `track_opening_lead=true` 且 `lead_penalty_imp > 0` 时才创建此 sheet。不考察首引的项目，同步到汇总表时跳过此 sheet。
+
 | 列 | 说明 |
 |----|------|
 | A 姓名 | （表头写"首引"是外部复制时的标识占位） |
@@ -1062,6 +1066,10 @@ ew_vp = calc_vp(ew_final_imp, settle_boards)   # 负值自动交换胜负方
 │ 数据实时计算: 首引错误/手外处罚/定约正确加分/手动处罚 自动汇总 → IMP → VP │
 │ 定约正确加分(每场独立): [3 ▼] IMP/次  [应用]   说明: 定约正确方每副+N  │
 ├──────────────────────────────────────────────────────────────────┤
+│ 首引自动判罚：   [自动判罚首引]  [清除首引判罚]                    │
+│   自动判罚: 遍历所有桌/副牌，规则同 opening_lead.py，直接覆盖原lead_ok│
+│   清除:     将所有 lead_ok 重置为 None（bad_hand 也一并清除）       │
+├──────────────────────────────────────────────────────────────────┤
 │ 桌数据汇总（结算副数列可双击内嵌编辑）                          │
 │ ┌────┬─────┬─────┬─────┬─────┬──────┬──────┬──────┬──────┬──────┬──────┐ │
 │ │桌号│ 北  │ 南  │ 东  │ 西  │南北IMP│东西IMP│南北调│东西调│南北VP│东西VP│ │
@@ -1139,8 +1147,8 @@ ew_vp = calc_vp(ew_final_imp, settle_boards)   # 负值自动交换胜负方
 | 字段 | 说明 |
 |------|------|
 | auto_declarer_by_board | 是否根据牌号自动推导庄家方位 |
-| track_opening_lead | 是否考察首攻（默认 true，控制成绩 sheet 个人统计区首引列是否写入） |
-| lead_penalty_imp | 每个首攻错误扣多少 IMP（默认 1），桌级汇总时：NS 组扣 (N错+S错)×lead_penalty_imp，EW 组扣 (E错+W错)×lead_penalty_imp |
+| track_opening_lead | 是否考察首攻（默认 true）。**true 时**：成绩 sheet 个人统计区写入首引列、允许自动判罚首引、同步时创建"首引" sheet；**false 时**：跳过以上所有 |
+| lead_penalty_imp | 每个首攻错误扣多少 IMP（默认 1），桌级汇总时：NS 组扣 (N错+S错)×lead_penalty_imp，EW 组扣 (E错+W错)×lead_penalty_imp。**设为 0 时**视为不考察首引，同步到汇总表时不创建"首引" sheet |
 | last_match_number | 上次新建的 match 编号，用于自动编号 |
 | score_summary_filename | 比赛成绩汇总 Excel 文件名，放在 `成绩/` 子目录下。默认值为「项目文件夹名+比赛成绩.xlsx」，用户可手动修改 |
 | hw_total_boards | 课后练习默认总牌数（默认 8），导入课后练习时作为初始值，可手动覆盖 |
@@ -1346,25 +1354,35 @@ load_match_data()                    ← 只做格式识别，不做处罚推断
   │
   └─ 返回 data
 
-MatchEditorWindow._init_penalty_tree()
-  └─ 调 _compute_adjustments()       ← 旧数据处罚推断在这一步完成
-      │
-      ├─ 1. 计算自动调整分
-      │     bad_hand_adj       首引手外扣分（从 lead_ok='bad_hand' 来）
-      │     contract_bonus    定约正确加分（从 contract_correct='正确' 来）
-      │     grade_auto_adj[tn] 每桌期望值 = Excel raw_adj - 自动调整分
-      │
-      ├─ 2. 【仅旧数据】一次性处罚规范化
-      │     调 _normalize_old_penalties(raw_penalties, tables_count, grade_auto_adj)
-      │     - 多桌拆分
-      │     - 单分值按 grade_auto_adj 期望值推断方位
-      │     - 补全遗漏（有 exp 但无处罚文本的桌）
-      │     - 存回 self.data['penalties']（替换原始文本）
-      │     - pop self.data['_is_old_format']（消费完标志）
-      │
-      └─ 3. 调 _parse_manual_penalties()
-            规范化后所有处罚都是 '第X桌 [描述] NSx EWy' 格式
-            直接解析出每桌 [ns_adj, ew_adj]，不再需要推断
+MatchEditorWindow._build_grade_tab() 成绩汇总 Tab 初始化调用顺序:
+
+  _refresh_grade()                  ← 第一次：推断旧数据手动处罚
+    └─ _compute_adjustments()
+        ├─ raw_adj = data['_raw_adj_for_bonus']（来自 Excel 加载）
+        ├─ auto = bad_hand_adj + contract_bonus（此时 bad_hand 还没跑，只有 bonus）
+        ├─ exp = raw - auto → 保存到 self._grade_inferred_exp[tn]（**推断快照，不再覆盖**）
+        ├─ 【旧数据】_normalize_old_penalties → 规范化 penalties
+        └─ data['_raw_adj_for_bonus'] = {}  ← 清干净，后续 refresh 不再用
+
+  _auto_detect_bad_hand()            ← 检测手外 → 追加 penalties 条目
+    └─ 每桌×每副牌比对 pbn → lead_ok='bad_hand' + penalties 追加
+
+  _init_penalty_tree()               ← 渲染判罚栏 UI
+    └─ 调 _compute_adjustments()    ← 第二次（raw 已空，exp 无意义，忽略）
+    └─ 渲染 UI:
+        ├─ 遍历 data['penalties'] 渲染已有条目（含 bad_hand 自动条目）
+        └─ 未覆盖桌用 _grade_inferred_exp 补（第一次推断的有效值）
+
+  _refresh_grade()                  ← 第三次：最终算分（raw 已空，exp 忽略）
+    └─ _compute_adjustments()
+        ├─ auto = bad_hand_adj + contract_bonus（现在 bad_hand 已跑）
+        ├─ manual = _parse_manual_penalties()（跳过 bad_hand 行）
+        └─ total_adj = auto + manual → IMP → VP
+
+关键设计点：
+- `_grade_inferred_exp` 只在 raw 非空时写入，保存第一次推断的 exp 快照。后续 refresh 不再覆盖
+- bad_hand 与 penalties 双向同步：lead_ok='bad_hand' → penalties 追加；UI 删 bad_hand 条目 → lead_ok 变 None
+- `_parse_manual_penalties` 跳过 bad_hand 行，避免和 `bad_hand_adj` 双倍扣分
 ```
 
 ### 旧数据处罚文本推断
@@ -1479,3 +1497,73 @@ check_lead(hand_suits={'S': 'KT976', 'H': 'AKQ', 'D': '2', 'C': '98'}, contract_
 ### 2026-12-05 检查结果
 
 用示例项目 match4 ~ match10 共 7 个文件、133 处已标记的首攻判罚，程序自动判断结果与用户手动判罚**0 处不一致**。
+
+---
+
+## 十三、首引自动判罚流程（`src/match_editor.py::_auto_check_all_lead_ok`）
+
+### 触发方式
+
+成绩汇总 Tab → "首引自动判罚"栏 → 点击「自动判罚首引」按钮。直接覆盖所有桌×所有副牌的 `lead_ok` 值，随后自动触发 `_refresh_grade()` 重算 IMP/VP。
+
+### 完整算法
+
+```
+遍历 bn in [1, boards_count]:
+  board_info = self.data['boards'].get(bn, {})
+  pbn_board  = self.pbn_boards.get(bn)        # PBN 手牌数据
+  table_rows = board_info.get('table_rows', {})
+  如果 pbn_board 为空 → 跳过这副牌
+  
+  遍历 tn in [1, tables_count]:
+    row = table_rows.get(tn, {})
+    如果 row.skip → 跳过
+    
+    lead_card     = row.get('lead', '')       # 用户填的首引牌张，如 'S5'
+    contract_raw  = row.get('contract_input', '')
+    
+    解析 contract_raw → (declarer, level, suit, trick_diff)
+    解析失败 / 只有方位字母（如 'N'）→ 跳过
+    
+    leader = lead_seat(declarer)              # 首攻人方位
+    leader_hand = pbn_board['deal']['hands'][leader]  # 理论手牌
+    
+    # 1. 先检测 bad_hand（优先级最高）
+    if is_lead_out_of_hand(pbn_board, declarer, lead_card):
+      row['lead_ok'] = 'bad_hand'
+      continue
+    
+    # 2. 用 opening_lead.check_lead 检测首引牌张选择正确性
+    (result, recommended) = check_lead(leader_hand, suit, lead_card)
+    if result == 'ok':
+      row['lead_ok'] = 'ok'
+    elif result == 'err':
+      row['lead_ok'] = 'err'
+```
+
+### 边界条件
+
+| 场景 | lead_ok 结果 |
+|------|-------------|
+| `contract_input` 为空 / 只有方位字母 `'N'` | 跳过，原值不动 |
+| `lead` 为空 | 跳过，原值不动 |
+| `is_lead_out_of_hand` 返回 True | `'bad_hand'`（优先于所有其他判断） |
+| `check_lead` 返回 `(None, None)`（规则无法确定） | `'ok'`（视为正确） |
+| `check_lead` 返回 `('ok', recommended)` | `'ok'` |
+| `check_lead` 返回 `('err', recommended)` | `'err'` |
+
+### 清除按钮
+
+「清除首引判罚」按钮将所有桌×所有副牌的 `lead_ok` 重置为 `None`（包括 `bad_hand`），随后触发 `_refresh_grade()`。用于"重新开始手动判罚"的场景。
+
+### 与现有 bad_hand 自动检测的关系
+
+- 现有 `_auto_detect_bad_hand()` 在打开比赛时自动执行，只检测 bad_hand，不判断首引牌张选择
+- 新的「自动判罚首引」**覆盖式**执行：对每行完整判断 bad_hand + 选择正确性
+- 两者逻辑一致，自动判罚已经包含了 bad_hand 检测
+
+### 实现优先级更新
+
+| 阶段 | 内容 | 状态 |
+|------|------|------|
+| P8 | 自动判罚首引按钮、条件创建首引 sheet | ✅ 完成 |
