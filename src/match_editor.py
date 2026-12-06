@@ -2202,7 +2202,123 @@ class MatchEditorWindow(tk.Toplevel):
         ttk.Entry(edit_btn_frame, textvariable=self.add_tables_var, width=5).pack(side='left', padx=3)
         ttk.Button(edit_btn_frame, text='桌', command=self._add_tables).pack(side='left', padx=3)
         ttk.Button(edit_btn_frame, text='删除选中桌', command=self._delete_selected_tables).pack(side='left', padx=10)
+        ttk.Separator(edit_btn_frame, orient='vertical').pack(side='left', fill='y', padx=10)
+        ttk.Button(edit_btn_frame, text='自动填写座位', command=self._auto_fill_seating).pack(side='left', padx=5)
         ttk.Button(edit_btn_frame, text='生成座位表Excel', command=self._gen_seating_chart).pack(side='left', padx=5)
+
+    def _auto_fill_seating(self):
+        pairs = self._load_pairs_for_dialog()
+        dlg = SeatingAutoDialog(self, pairs, self.tables_count, self._get_student_names())
+        self.wait_window(dlg)
+        if not dlg.result:
+            return
+        pairs_final = dlg.result
+        tables_needed = (len(pairs_final) + 1) // 2
+        if tables_needed > self.tables_count:
+            if not messagebox.askyesno('桌数不足',
+                    f'当前有 {self.tables_count} 桌，但需要 {tables_needed} 桌来安排 {len(pairs_final)} 个搭档对。\n是否自动添加 {tables_needed - self.tables_count} 桌？'):
+                return
+            self._ensure_table_count(tables_needed)
+        self._apply_snake_seating(pairs_final)
+        self._refresh_tables_tree_and_boards()
+
+    def _load_pairs_for_dialog(self):
+        from .project import get_score_summary_path
+        import os as _os
+        path = get_score_summary_path(self.project_dir)
+        if not _os.path.exists(path):
+            return []
+        try:
+            wb = load_workbook(path, read_only=True, data_only=True)
+            if '课堂打牌' not in wb.sheetnames:
+                wb.close()
+                return []
+            ws = wb['课堂打牌']
+            pairs = []
+            for r in ws.iter_rows(min_row=2, values_only=True):
+                rank, p1, p2, avg = r[0], r[1], r[2], r[3]
+                if not p1 or not p2 or avg is None or avg == '':
+                    continue
+                try:
+                    avg_val = round(float(avg), 2)
+                except (ValueError, TypeError):
+                    avg_val = 0.0
+                pairs.append({'p1': str(p1).strip(), 'p2': str(p2).strip(), 'avg': avg_val})
+            pairs.sort(key=lambda x: -x['avg'])
+            wb.close()
+            return pairs
+        except Exception:
+            return []
+
+    def _ensure_table_count(self, target):
+        while self.tables_count < target:
+            tn = self.tables_count + 1
+            self._build_table_tab(tn)
+            self.data['tables'].append({
+                'table_num': tn,
+                'north': '', 'south': '', 'east': '', 'west': '',
+                'ns_adj': 0, 'ew_adj': 0,
+                'completed': 0, 'settle_boards': 4,
+            })
+            tag = 'odd' if (tn - 1) % 2 == 1 else 'even'
+            self.tables_tree.insert('', 'end', iid=str(tn),
+                                    values=(tn, '', '', '', '', '', ''),
+                                    tags=(tag,))
+            for bn in range(1, self.boards_count + 1):
+                tab_info = self._board_trees.get(bn)
+                if tab_info:
+                    t = tab_info['tree']
+                    t.insert('', 'end', iid=str(tn), values=(
+                        tn, '', '', '', '', '', '', '', '', '', ''
+                    ), tags=(tag,))
+            self.tables_count += 1
+        self._refresh_count_labels()
+
+    def _apply_snake_seating(self, pairs):
+        tables = self.data['tables']
+        for t in tables:
+            t['north'] = ''
+            t['south'] = ''
+            t['east'] = ''
+            t['west'] = ''
+        for idx in range(0, len(pairs), 2):
+            pair_ns = pairs[idx]
+            pair_ew = pairs[idx + 1] if idx + 1 < len(pairs) else None
+            table_idx = idx // 2
+            if table_idx >= len(tables):
+                break
+            tn = tables[table_idx]['table_num']
+            if table_idx % 2 == 0:
+                tables[table_idx]['north'] = pair_ns['p1']
+                tables[table_idx]['south'] = pair_ns['p2']
+                if pair_ew:
+                    tables[table_idx]['east'] = pair_ew['p1']
+                    tables[table_idx]['west'] = pair_ew['p2']
+            else:
+                if pair_ew:
+                    tables[table_idx]['north'] = pair_ew['p1']
+                    tables[table_idx]['south'] = pair_ew['p2']
+                tables[table_idx]['east'] = pair_ns['p1']
+                tables[table_idx]['west'] = pair_ns['p2']
+
+    def _refresh_tables_tree_and_boards(self):
+        for t in self.data['tables']:
+            tn = t['table_num']
+            n, s, e, w = t.get('north', ''), t.get('south', ''), t.get('east', ''), t.get('west', '')
+            three = t.get('three_person', False) or False
+            ann_n, ann_s, ann_e, ann_w = self._annotate_for_inactive_pair(n, s, e, w, three)
+            self.tables_tree.item(str(tn), values=(
+                tn, ann_n, ann_s, ann_e, ann_w,
+                '是' if three else '',
+                t.get('start_board', ''),
+            ))
+            for bn in range(1, self.boards_count + 1):
+                tab_info = self._board_trees.get(bn)
+                if tab_info:
+                    old_vals = list(tab_info['tree'].item(str(tn), 'values'))
+                    old_vals[1] = n
+                    old_vals[2] = s
+                    tab_info['tree'].item(str(tn), values=tuple(old_vals))
 
     def _edit_table(self):
         sel = self.tables_tree.selection()
@@ -3566,4 +3682,206 @@ class BoardEntryDialog(tk.Toplevel):
             'lead_ok': lok,
             'remark': self.remark_var.get().strip(),
         }
+        self.destroy()
+
+
+class SeatingAutoDialog(tk.Toplevel):
+    def __init__(self, parent, pairs, tables_count, all_students):
+        super().__init__(parent)
+        self.title('自动填写座位 - 搭档排序')
+        self.result = None
+        self.transient(parent)
+        self.grab_set()
+        self.tables_count = tables_count
+        self.all_students = all_students
+
+        self.pairs = []
+        for p in pairs:
+            self.pairs.append({
+                'p1': str(p['p1']),
+                'p2': str(p['p2']),
+                'avg': float(p.get('avg', 10.0)),
+            })
+
+        top = ttk.Frame(self, padding=10)
+        top.pack(fill='x')
+        ttk.Label(top, text='从汇总成绩读取活跃搭档，可手动调整顺序，确定后按蛇形自动排进各桌',
+                  foreground='gray', wraplength=450, justify='left').pack(anchor='w')
+
+        btn_top = ttk.Frame(self, padding=(10, 0))
+        btn_top.pack(fill='x', pady=(5, 5))
+        ttk.Button(btn_top, text='添加新搭档', command=self._add_pair).pack(side='left', padx=3)
+        ttk.Button(btn_top, text='交换所有搭档位置', command=self._swap_all).pack(side='left', padx=3)
+        ttk.Button(btn_top, text='按平均VP降序', command=self._sort_by_avg).pack(side='left', padx=3)
+
+        cols = ('idx', 'p1', 'p2', 'avg')
+        tree_frame = ttk.Frame(self, padding=10)
+        tree_frame.pack(fill='both', expand=True)
+
+        tree = ttk.Treeview(tree_frame, columns=cols, show='headings', height=15)
+        for c, t, w, a in [
+            ('idx', '#', 40, 'center'),
+            ('p1', '搭档1', 120, 'center'),
+            ('p2', '搭档2', 120, 'center'),
+            ('avg', '平均VP', 80, 'center'),
+        ]:
+            tree.heading(c, text=t)
+            tree.column(c, width=w, anchor=a)
+        tree.tag_configure('odd', background='#f5f5f5')
+        tree.pack(side='left', fill='both', expand=True)
+        self.tree = tree
+
+        self._render_rows()
+
+        row_btns = ttk.Frame(self, padding=(10, 0))
+        row_btns.pack(fill='x', pady=5)
+        ttk.Button(row_btns, text='上移', command=lambda: self._move(-1)).pack(side='left', padx=3)
+        ttk.Button(row_btns, text='下移', command=lambda: self._move(1)).pack(side='left', padx=3)
+        ttk.Button(row_btns, text='删除', command=self._delete_selected).pack(side='left', padx=3)
+
+        tip = ttk.Label(self, text=self._format_tip(), foreground='gray', padding=10)
+        tip.pack(anchor='w')
+
+        bottom = ttk.Frame(self, padding=10)
+        bottom.pack(fill='x')
+        ttk.Button(bottom, text='确定 - 蛇形排座位', command=self._ok).pack(side='right', padx=5)
+        ttk.Button(bottom, text='取消', command=self.destroy).pack(side='right', padx=5)
+
+    def _format_tip(self):
+        total = len(self.pairs)
+        tables_needed = (total + 1) // 2
+        snake = '、'.join(self._snake_preview(min(total, 8)))
+        extra = ''
+        if total > 8:
+            extra = ' ...'
+        return f'共 {total} 个搭档对，需要 {tables_needed} 桌。\n蛇形预览（前几桌）：{snake}{extra}'
+
+    def _snake_preview(self, n):
+        if n <= 0:
+            return []
+        preview = []
+        for idx in range(0, n, 2):
+            p1_name = self.pairs[idx]['p1'] if idx < len(self.pairs) else '-'
+            p2_name = self.pairs[idx + 1]['p1'] if idx + 1 < len(self.pairs) else '(空)'
+            table_idx = idx // 2
+            if table_idx % 2 == 0:
+                preview.append(f'桌{table_idx + 1}: {p1_name}NS vs {p2_name}EW')
+            else:
+                preview.append(f'桌{table_idx + 1}: {p2_name}NS vs {p1_name}EW')
+        return preview
+
+    def _render_rows(self):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        for i, p in enumerate(self.pairs):
+            tag = 'odd' if i % 2 == 1 else 'even'
+            self.tree.insert('', 'end', iid=str(i),
+                             values=(i + 1, p['p1'], p['p2'], f"{p['avg']:.2f}"),
+                             tags=(tag,))
+
+    def _sort_by_avg(self):
+        self.pairs.sort(key=lambda x: -x['avg'])
+        self._render_rows()
+
+    def _swap_all(self):
+        for p in self.pairs:
+            p['p1'], p['p2'] = p['p2'], p['p1']
+        self._render_rows()
+
+    def _add_pair(self):
+        if not self.all_students:
+            messagebox.showwarning('提示', '没有活跃学生，无法添加新搭档')
+            return
+        dlg = AddPartnerDialog(self, self.all_students)
+        self.wait_window(dlg)
+        if dlg.result:
+            self.pairs.append({
+                'p1': dlg.result['p1'],
+                'p2': dlg.result['p2'],
+                'avg': 10.0,
+            })
+            self._render_rows()
+
+    def _move(self, delta):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        idx = int(sel[0])
+        new_idx = idx + delta
+        if new_idx < 0 or new_idx >= len(self.pairs):
+            return
+        self.pairs[idx], self.pairs[new_idx] = self.pairs[new_idx], self.pairs[idx]
+        self._render_rows()
+        self.tree.selection_set(str(new_idx))
+
+    def _delete_selected(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        indices = sorted([int(iid) for iid in sel], reverse=True)
+        for idx in indices:
+            del self.pairs[idx]
+        self._render_rows()
+
+    def _ok(self):
+        if len(self.pairs) < 2:
+            messagebox.showwarning('提示', '至少需要 2 个搭档对才能排座位')
+            return
+        self.result = [dict(p) for p in self.pairs]
+        self.destroy()
+
+
+class AddPartnerDialog(tk.Toplevel):
+    def __init__(self, parent, all_students):
+        super().__init__(parent)
+        self.title('添加新搭档')
+        self.result = None
+        self.transient(parent)
+        self.grab_set()
+        self.all_students = all_students
+        self.title('')
+
+        ttk.Label(self, text='搭档 1').grid(row=0, column=0, padx=10, pady=10, sticky='e')
+        self.cb1 = ttk.Combobox(self, values=all_students, width=15)
+        self.cb1.grid(row=0, column=1, padx=5, pady=10)
+
+        ttk.Label(self, text='搭档 2').grid(row=1, column=0, padx=10, pady=10, sticky='e')
+        self.cb2 = ttk.Combobox(self, values=all_students, width=15)
+        self.cb2.grid(row=1, column=1, padx=5, pady=10)
+
+        self.avg_var = tk.StringVar(value='10.0')
+        ttk.Label(self, text='平均VP').grid(row=2, column=0, padx=10, pady=10, sticky='e')
+        ttk.Entry(self, textvariable=self.avg_var, width=15).grid(row=2, column=1, padx=5, pady=10)
+
+        btn_frame = ttk.Frame(self)
+        btn_frame.grid(row=3, column=0, columnspan=2, pady=15)
+        ttk.Button(btn_frame, text='确定', command=self._ok).pack(side='left', padx=10)
+        ttk.Button(btn_frame, text='取消', command=self.destroy).pack(side='left', padx=10)
+
+        self._center()
+
+    def _center(self):
+        self.update_idletasks()
+        w = self.winfo_width()
+        h = self.winfo_height()
+        parent = self.transient()
+        if parent:
+            x = parent.winfo_rootx() + (parent.winfo_width() - w) // 2
+            y = parent.winfo_rooty() + (parent.winfo_height() - h) // 2
+            self.geometry(f'+{x}+{y}')
+
+    def _ok(self):
+        p1 = self.cb1.get().strip()
+        p2 = self.cb2.get().strip()
+        if not p1 or not p2:
+            messagebox.showwarning('提示', '请填写两个搭档的姓名')
+            return
+        if p1 == p2:
+            messagebox.showwarning('提示', '两个搭档不能是同一人')
+            return
+        try:
+            avg = float(self.avg_var.get().strip() or '10.0')
+        except ValueError:
+            avg = 10.0
+        self.result = {'p1': p1, 'p2': p2, 'avg': avg}
         self.destroy()
