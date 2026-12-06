@@ -126,13 +126,6 @@ def delete_match(project_dir, match_number):
     if os.path.exists(xlsx):
         os.remove(xlsx)
         removed.append(xlsx)
-    pbn_dir = os.path.join(project_dir, '牌型表')
-    if os.path.isdir(pbn_dir):
-        candidates = [os.path.join(pbn_dir, f) for f in os.listdir(pbn_dir)
-                      if re.match(r'^%d\.pbn$' % match_number, f, re.IGNORECASE)]
-        for p in candidates:
-            os.remove(p)
-            removed.append(p)
     return removed
 
 

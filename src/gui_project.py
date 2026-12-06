@@ -617,7 +617,7 @@ class ProjectWindow(tk.Toplevel):
         nums = sorted([int(s) for s in sel])
         names = '、'.join(['第%d场' % n for n in nums])
         if not messagebox.askyesno('确认删除',
-                                   '确定要删除 %s 吗？\n删除后成绩和牌型表文件将一起移除，无法恢复。' % names):
+                                   '确定要删除 %s 的成绩吗？\n删除后成绩文件将被移除，牌型表不受影响。' % names):
             return
         from . import project as p
         removed_total = []
