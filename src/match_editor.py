@@ -2066,7 +2066,6 @@ class MatchEditorWindow(tk.Toplevel):
         _os.makedirs(out_dir, exist_ok=True)
         out_path = _os.path.join(out_dir, '%d座位表.xlsx' % self.match_number)
         seating_wb.save(out_path)
-        tpl_wb.close()
         seating_wb.close()
 
         messagebox.showinfo('生成成功',
