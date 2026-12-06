@@ -50,7 +50,7 @@ def _sort_data_rows(ws, header_row, data_end_row, sort_col, reverse=True):
     for i, (_, row_vals) in enumerate(rows):
         r = header_row + 1 + i
         for c, v in enumerate(row_vals, 1):
-            ws.cell(r, c, v)
+            ws.cell(r, c).value = v
 
 
 def sync_score_summary(project_dir):
@@ -673,7 +673,7 @@ def _sync_table_play(wb, all_data, match_nums):
             continue
 
         avg_val = round(sum(vps_map.values()) / count, 2) if count > 0 else None
-        ws.cell(r, avg_col, avg_val)
+        ws.cell(r, avg_col).value = avg_val
 
         if key in user_excluded:
             ws.cell(r, avg_col).value = None
@@ -733,7 +733,7 @@ def _sync_contract_rate(wb, all_data, match_nums):
 
         vals = list(rates_map.values())
         avg_val = round(sum(vals) / len(vals), 2) if vals else None
-        ws.cell(r, avg_col, avg_val)
+        ws.cell(r, avg_col).value = avg_val
 
     student_max_row = _find_student_end_row(ws, name_col)
     _sort_data_rows(ws, header_row, student_max_row, avg_col, reverse=True)
@@ -750,7 +750,7 @@ def _sync_contract_rate(wb, all_data, match_nums):
                 except (ValueError, TypeError):
                     pass
         avg_val = round(sum(col_vals) / len(col_vals), 2) if col_vals else None
-        ws.cell(total_r, col, avg_val)
+        ws.cell(total_r, col).value = avg_val
     ws.cell(total_r, name_col, '平均')
 
 
@@ -793,7 +793,7 @@ def _sync_lead_errors(wb, all_data, match_nums):
             ws.cell(r, col).value = errors_map.get(mn)
 
         total_val = sum(errors_map.values()) if errors_map else None
-        ws.cell(r, total_col, total_val)
+        ws.cell(r, total_col).value = total_val
 
     student_max_row = _find_student_end_row(ws, name_col)
     _sort_data_rows(ws, header_row, student_max_row, total_col, reverse=True)

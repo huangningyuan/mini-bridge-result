@@ -1,6 +1,4 @@
 import os
-import re
-import json
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
