@@ -1,6 +1,10 @@
 import os
 import re
 
+from openpyxl import Workbook
+from openpyxl.styles import Font, Alignment, PatternFill
+from openpyxl.utils import get_column_letter
+
 
 SUIT_SYMBOLS = {'S': '♠', 'H': '♥', 'D': '♦', 'C': '♣'}
 DIRS = ['N', 'E', 'S', 'W']
@@ -226,3 +230,118 @@ def render_board_text(board_info, declarer=None):
         legend += f"  | 庄家 {declarer}  明手 {dummy}  首攻 {leader}"
     lines.append(legend)
     return '\n'.join(lines)
+
+
+def count_hcp(hand):
+    p = 0
+    for suit in 'SHDC':
+        for r in (hand.get(suit) or ''):
+            if r == 'A': p += 4
+            elif r == 'K': p += 3
+            elif r == 'Q': p += 2
+            elif r == 'J': p += 1
+    return p
+
+
+def calc_declarer_from_board(board_info):
+    dealer = board_info['dealer']
+    hands = board_info['deal']['hands']
+    hcps = {}
+    for d in DIRS:
+        hcps[d] = count_hcp(hands[d]) + (0.5 if d == dealer else 0)
+    ns = hcps['N'] + hcps['S']
+    ew = hcps['E'] + hcps['W']
+    if ns >= ew:
+        pair = ('N', 'S')
+    else:
+        pair = ('E', 'W')
+    d0, d1 = pair
+    declarer = d0 if hcps[d0] >= hcps[d1] else d1
+    dummy = PARTNER[declarer]
+    dummy_shape = [len(hands[dummy].get(s, '')) for s in 'SHDC']
+    return declarer, hcps, dummy_shape
+
+
+def build_board_table_data(pbn_path):
+    boards = parse_pbn_file(pbn_path)
+    rows = []
+    for bn in sorted(boards.keys()):
+        board_info = boards[bn]
+        declarer, hcps, dummy_shape = calc_declarer_from_board(board_info)
+        rows.append({
+            'board_num': bn,
+            'dealer': board_info['dealer'],
+            'declarer': declarer,
+            'hcp': {d: int(hcps[d]) for d in DIRS},
+            'dummy_shape': dummy_shape,
+        })
+    return rows
+
+
+_BOARD_XLSX_ODD_FILL = PatternFill(start_color='FFCC99FF', end_color='FFCC99FF', fill_type='solid')
+_BOARD_XLSX_EVEN_FILL = PatternFill(start_color='FF99CCFF', end_color='FF99CCFF', fill_type='solid')
+_BOARD_XLSX_FONT = Font(name='宋体', size=28, bold=True)
+_BOARD_XLSX_ALIGN = Alignment(horizontal='center', vertical='center')
+_BOARD_XLSX_COL_WIDTH = 13.0
+_BOARD_XLSX_ROW_HEIGHT_H1 = 35.25
+_BOARD_XLSX_ROW_HEIGHT_H2 = 40.5
+_BOARD_XLSX_ROW_HEIGHT_DATA = 35.25
+
+
+def write_board_table_excel(pbn_path, output_path):
+    rows = build_board_table_data(pbn_path)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Sheet'
+
+    ws.merge_cells('A1:A2')
+    ws.merge_cells('B1:E1')
+    ws.merge_cells('F1:I1')
+    ws.merge_cells('J1:J2')
+
+    headers_r1 = ['牌号', '大牌点', None, None, None, '明手牌型', None, None, None, '庄家']
+    headers_r2 = [None, 'N', 'E', 'S', 'W', 'S♠', 'H♥', 'D♦', 'C♣', None]
+
+    for c, val in enumerate(headers_r1, 1):
+        if val is not None:
+            cell = ws.cell(row=1, column=c, value=val)
+            cell.font = _BOARD_XLSX_FONT
+            cell.alignment = _BOARD_XLSX_ALIGN
+    for c, val in enumerate(headers_r2, 1):
+        if val is not None:
+            cell = ws.cell(row=2, column=c, value=val)
+            cell.font = _BOARD_XLSX_FONT
+            cell.alignment = _BOARD_XLSX_ALIGN
+
+    for i, row in enumerate(rows):
+        r = i + 3
+        fill = _BOARD_XLSX_ODD_FILL if i % 2 == 0 else _BOARD_XLSX_EVEN_FILL
+
+        values = [
+            row['board_num'],
+            row['hcp']['N'],
+            row['hcp']['E'],
+            row['hcp']['S'],
+            row['hcp']['W'],
+            row['dummy_shape'][0],
+            row['dummy_shape'][1],
+            row['dummy_shape'][2],
+            row['dummy_shape'][3],
+            row['declarer'],
+        ]
+        for c, val in enumerate(values, 1):
+            cell = ws.cell(row=r, column=c, value=val)
+            cell.font = _BOARD_XLSX_FONT
+            cell.alignment = _BOARD_XLSX_ALIGN
+            cell.fill = fill
+
+    for col_letter in [get_column_letter(c) for c in range(1, 11)]:
+        ws.column_dimensions[col_letter].width = _BOARD_XLSX_COL_WIDTH
+    ws.row_dimensions[1].height = _BOARD_XLSX_ROW_HEIGHT_H1
+    ws.row_dimensions[2].height = _BOARD_XLSX_ROW_HEIGHT_H2
+    for r in range(3, 3 + len(rows)):
+        ws.row_dimensions[r].height = _BOARD_XLSX_ROW_HEIGHT_DATA
+
+    wb.save(output_path)
+    return rows

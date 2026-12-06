@@ -6,7 +6,6 @@ import openpyxl
 
 from . import students as students_module
 from .contract import calc_imp
-from .rotation import declarer_of
 from .vp import calc_vp
 
 PROJECT_CONFIG_FILENAME = 'project.json'
@@ -130,33 +129,65 @@ def delete_match(project_dir, match_number):
 
 
 def create_match_file(project_dir, match_number, total_boards, table_count):
-    """Create a blank match xlsx with '成绩' sheet + 1..N board sheets."""
+    """Create a blank match xlsx with '成绩' sheet + 1..N board sheets.
+    col F (index 6) row 1 is intentionally left blank — it will hold the
+    standard result string (dynamic, written later by generate_board_table
+    or by user filling in GUI). Table rows are NOT pre-created; they are
+    added when the user fills table rosters in the GUI."""
     wb = openpyxl.Workbook()
     ws_main = wb.active
     ws_main.title = '成绩'
-    
+
     main_headers = ['桌号', '北', '南', '东', '西', '南北IMP', '东西IMP',
                     '南北调整分', '东西调整分', '南北VP', '东西VP', '完成牌数']
     for col_idx, h in enumerate(main_headers, 1):
         ws_main.cell(row=1, column=col_idx, value=h)
-    
-    for t in range(1, table_count + 1):
-        r = t + 1
-        ws_main.cell(row=r, column=1, value=t)
-    
-    for b in range(1, total_boards + 1):
-        ws = wb.create_sheet(title=str(b))
-        board_headers = ['桌号', '分数', '标准分', '分差', 'IMP', '庄家', '定约', '结果',
-                         '首引牌张', '首攻是否错误', '备注']
+
+    for t in range(1, total_boards + 1):
+        ws = wb.create_sheet(title=str(t))
+        board_headers = ['桌号', '分数', '标准分', '分差', 'IMP',
+                         '', '首引', '定约正确', '首引检查']
         for col_idx, h in enumerate(board_headers, 1):
             ws.cell(row=1, column=col_idx, value=h)
-        for t in range(1, table_count + 1):
-            ws.cell(row=t + 1, column=1, value=t)
-            ws.cell(row=t + 1, column=6, value=declarer_of(b))
-    
+
     path = get_match_path(project_dir, match_number)
     wb.save(path)
     return path
+
+
+def generate_board_table(project_dir, match_number, pbn_path):
+    """从 PBN 生成牌型表 Excel 到 项目目录/牌型表/{match_number}.xlsx，
+    并把庄位占位写入 match xlsx 每副牌 sheet 的 col F row 1（标准结果位置，
+    先用庄位字母占位，用户在 GUI 录入完整标准结果后保存时会覆盖）。
+    返回生成的 Excel 路径和牌数。"""
+    from .pbn_reader import write_board_table_excel, build_board_table_data
+    board_dir = os.path.join(project_dir, '牌型表')
+    if not os.path.isdir(board_dir):
+        os.makedirs(board_dir)
+    output_path = os.path.join(board_dir, '%d.xlsx' % match_number)
+    rows = write_board_table_excel(pbn_path, output_path)
+
+    match_path = get_match_path(project_dir, match_number)
+    if os.path.isfile(match_path):
+        declarer_map = {r['board_num']: r['declarer'] for r in rows}
+        try:
+            import openpyxl
+            wb = openpyxl.load_workbook(match_path)
+            for sn in wb.sheetnames:
+                if not sn.isdigit():
+                    continue
+                board_num = int(sn)
+                if board_num not in declarer_map:
+                    continue
+                ws = wb[sn]
+                existing = str(ws.cell(row=1, column=6).value or '').strip()
+                if not existing or existing in ('N', 'E', 'S', 'W'):
+                    ws.cell(row=1, column=6).value = declarer_map[board_num]
+            wb.save(match_path)
+        except Exception:
+            pass
+
+    return output_path, len(rows)
 
 
 def update_board_cells(project_dir, match_number, board_num, table_num, **kwargs):

@@ -54,6 +54,7 @@ class ProjectWindow(tk.Toplevel):
         ttk.Button(top, text='学生名单管理', command=self._manage_students).pack(side='left', padx=3)
         ttk.Button(top, text='比赛设置', command=self._match_settings).pack(side='left', padx=3)
         ttk.Button(top, text='新建比赛', command=self._new_match).pack(side='left', padx=3)
+        ttk.Button(top, text='打开文件夹', command=self._open_folder).pack(side='left', padx=3)
         ttk.Button(top, text='删除比赛', command=self._delete_match).pack(side='left', padx=3)
 
         cols = ('number', 'boards', 'tables')
@@ -608,6 +609,12 @@ class ProjectWindow(tk.Toplevel):
         match_number = int(sel[0])
         from .match_editor import MatchEditorWindow
         MatchEditorWindow(self, self.project_dir, match_number)
+
+    def _open_folder(self):
+        try:
+            os.startfile(self.project_dir)
+        except Exception as e:
+            messagebox.showerror('失败', str(e))
 
     def _delete_match(self):
         sel = self.tree.selection()

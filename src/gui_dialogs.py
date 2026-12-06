@@ -238,26 +238,21 @@ class SettingsDialog(tk.Toplevel):
         from . import project as p
         cfg = p.load_project_config(project_dir)
 
-        ttk.Label(self, text='自动按牌号推导庄家方位').grid(
-            row=0, column=0, padx=10, pady=10, sticky='e')
-        self.declarer_var = tk.BooleanVar(value=cfg.get('auto_declarer_by_board', True))
-        ttk.Checkbutton(self, variable=self.declarer_var).grid(row=0, column=1, padx=10, pady=10, sticky='w')
-
         ttk.Label(self, text='考察首引').grid(
-            row=1, column=0, padx=10, pady=5, sticky='e')
+            row=0, column=0, padx=10, pady=10, sticky='e')
         self.lead_var = tk.BooleanVar(value=cfg.get('track_opening_lead', False))
-        ttk.Checkbutton(self, variable=self.lead_var).grid(row=1, column=1, padx=(10, 0), pady=5, sticky='w')
+        ttk.Checkbutton(self, variable=self.lead_var).grid(row=0, column=1, padx=(10, 0), pady=10, sticky='w')
 
         ttk.Label(self, text='首引错误罚分').grid(
-            row=2, column=0, padx=10, pady=5, sticky='e')
+            row=1, column=0, padx=10, pady=5, sticky='e')
         self.lead_penalty_var = tk.IntVar(value=cfg.get('lead_penalty_imp', 1))
         penalty_frame = ttk.Frame(self)
-        penalty_frame.grid(row=2, column=1, padx=10, pady=5, sticky='w')
+        penalty_frame.grid(row=1, column=1, padx=10, pady=5, sticky='w')
         ttk.Entry(penalty_frame, textvariable=self.lead_penalty_var, width=6).pack(side='left')
         ttk.Label(penalty_frame, text='IMP / 次（0 = 不扣分）').pack(side='left', padx=5)
 
         lead_frame = ttk.LabelFrame(self, text='首引判罚规则', padding=8)
-        lead_frame.grid(row=3, column=0, columnspan=2, padx=10, pady=(15, 5), sticky='ew')
+        lead_frame.grid(row=2, column=0, columnspan=2, padx=10, pady=(15, 5), sticky='ew')
 
         self._hint_vars = {}
         self._build_rule_combobox(lead_frame, '无将 · 大牌带领连接张',
@@ -274,10 +269,10 @@ class SettingsDialog(tk.Toplevel):
                                   self.TRUMP_OPTION_5_CHOICES, row=3)
 
         ttk.Label(self, text='（每场比赛的定约正确加分在成绩汇总 tab 里独立设置）', foreground='gray').grid(
-            row=4, column=0, columnspan=2, padx=10, pady=10)
+            row=3, column=0, columnspan=2, padx=10, pady=10)
 
         btn_frame = ttk.Frame(self)
-        btn_frame.grid(row=5, column=0, columnspan=2, pady=10)
+        btn_frame.grid(row=4, column=0, columnspan=2, pady=10)
         ttk.Button(btn_frame, text='保存', command=self._save).pack(side='left', padx=10)
         ttk.Button(btn_frame, text='取消', command=self.destroy).pack(side='left', padx=10)
 
@@ -322,7 +317,6 @@ class SettingsDialog(tk.Toplevel):
     def _save(self):
         from . import project as p
         cfg = p.load_project_config(self.project_dir)
-        cfg['auto_declarer_by_board'] = self.declarer_var.get()
         cfg['track_opening_lead'] = self.lead_var.get()
         cfg['lead_penalty_imp'] = self.lead_penalty_var.get()
         cfg['nt_option_3'] = self._resolve_code(self._combo_nt_option_3, self.NT_OPTION_3_CHOICES)

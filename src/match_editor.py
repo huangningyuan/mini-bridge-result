@@ -539,6 +539,8 @@ def load_match_data(project_dir, match_number):
                 })
                 tn += 1
 
+    is_old_fmt = data.get('_is_old_format') == 'old'
+
     for sn in wb.sheetnames:
         if not sn.isdigit():
             continue
@@ -568,11 +570,12 @@ def load_match_data(project_dir, match_number):
             std_score = None
 
         std_parsed = _parse_contract_part(std_raw)
-        if std_parsed is None:
+        is_declarer_placeholder = (not is_old_fmt and len(std_raw) == 1 and std_raw in ('N', 'E', 'S', 'W'))
+        if std_parsed is None and not is_declarer_placeholder:
             continue
 
         std_full = std_raw
-        if not _has_result_suffix(std_raw) and std_score is not None:
+        if std_parsed and not _has_result_suffix(std_raw) and std_score is not None:
             decl, level, suit = std_parsed
             td = score_to_trick_diff(level, suit, std_score, decl)
             if td is not None:
@@ -601,8 +604,7 @@ def load_match_data(project_dir, match_number):
 
             cell_font = ws2.cell(r, col_lead).font if col_lead else None
             is_red = False
-            is_old = data.get('_is_old_format') == 'old'
-            if not is_old and cell_font and cell_font.color and cell_font.color.type == 'rgb':
+            if not is_old_fmt and cell_font and cell_font.color and cell_font.color.type == 'rgb':
                 rgb = getattr(cell_font.color, 'rgb', '') or ''
                 if rgb.startswith('FF') and rgb[2:4] != rgb[4:6]:
                     is_red = rgb[2:4] in ('FF',) and rgb[4:6] < '80' and rgb[6:8] < '80'
@@ -616,7 +618,7 @@ def load_match_data(project_dir, match_number):
                         is_red = r_val > 180 and g_val < 120 and b_val < 120
                     except (ValueError, IndexError):
                         pass
-            elif not is_old and cell_font and cell_font.color and cell_font.color.type == 'theme':
+            elif not is_old_fmt and cell_font and cell_font.color and cell_font.color.type == 'theme':
                 theme = getattr(cell_font.color, 'theme', None)
                 if theme is not None:
                     is_red = False
@@ -1322,6 +1324,7 @@ class MatchEditorWindow(tk.Toplevel):
         lbl_t.pack(side='left')
         self.count_labels['boards'] = lbl_b
         self.count_labels['tables'] = lbl_t
+        ttk.Button(top, text='生成牌型表', command=self._gen_board_table).pack(side='left', padx=5)
         ttk.Button(top, text='保存并同步汇总', command=self._save_and_sync).pack(side='right', padx=5)
         ttk.Button(top, text='保存', command=self._save).pack(side='right', padx=5)
         ttk.Button(top, text='取消', command=self.destroy).pack(side='right', padx=5)
@@ -2828,9 +2831,13 @@ class MatchEditorWindow(tk.Toplevel):
             ws.cell(1, 9, '首引检查')
             board_info = boards_data.get(bn, {})
             std_score = board_info.get('std_score')
-            std_contract_raw = board_info.get('std_contract_raw', '') or ''
-            if std_contract_raw:
-                ws.cell(1, 6, std_contract_raw)
+            std_contract_header = (
+                board_info.get('std_contract_full', '')
+                or board_info.get('std_contract_raw', '')
+                or ''
+            )
+            if std_contract_header:
+                ws.cell(1, 6, std_contract_header)
             table_rows = board_info.get('table_rows', {})
             for tn in range(1, self.tables_count + 1):
                 row_data = board_sums[bn][tn]
@@ -3020,6 +3027,107 @@ class MatchEditorWindow(tk.Toplevel):
             messagebox.showinfo('保存并同步', 'match%d 已保存\n汇总表已同步（共 %d 场）' % (self.match_number, n))
         except Exception as e:
             messagebox.showerror('同步失败', '保存成功但同步汇总表时出错:\n%s' % e)
+
+    def _gen_board_table(self):
+        import os as _os
+        import tkinter.filedialog as _filedialog
+        from . import project as p
+        from . import pbn_reader as pbn
+
+        board_dir = _os.path.join(self.project_dir, '牌型表')
+        _os.makedirs(board_dir, exist_ok=True)
+
+        default_pbn = _os.path.join(board_dir, '%d.pbn' % self.match_number)
+        if _os.path.isfile(default_pbn):
+            pbn_path = default_pbn
+        else:
+            pbn_path = _filedialog.askopenfilename(
+                title='未找到 %d.pbn，请选择 PBN 文件' % self.match_number,
+                initialdir=board_dir,
+                filetypes=[('PBN 文件', '*.pbn'), ('所有文件', '*.*')]
+            )
+            if not pbn_path:
+                return
+
+        try:
+            pbn_boards = pbn.parse_pbn_file(pbn_path)
+            total_boards = len(pbn_boards)
+            match_path = p.get_match_path(self.project_dir, self.match_number)
+
+            if not _os.path.isfile(match_path):
+                p.create_match_file(self.project_dir, self.match_number, total_boards, 0)
+            else:
+                import openpyxl as _oxl
+                _wb = _oxl.load_workbook(match_path)
+                existing = set()
+                for sn in _wb.sheetnames:
+                    if sn.isdigit():
+                        existing.add(int(sn))
+                for b in range(1, total_boards + 1):
+                    if b not in existing:
+                        ws = _wb.create_sheet(title=str(b))
+                        for c, h in enumerate(['桌号', '分数', '标准分', '分差', 'IMP',
+                                               '', '首引', '定约正确', '首引检查'], 1):
+                            ws.cell(row=1, column=c, value=h)
+                _wb.save(match_path)
+
+            _, count = p.generate_board_table(self.project_dir, self.match_number, pbn_path)
+        except Exception as e:
+            messagebox.showerror('生成失败', str(e))
+            return
+
+        self.data = load_match_data(self.project_dir, self.match_number) or self.data
+        self.boards_count = len(self.data['boards'])
+        self.pbn_boards = pbn_boards
+        self.count_labels['boards'].config(text='牌数: %d' % self.boards_count)
+
+        self._refresh_standard_tab()
+
+        messagebox.showinfo('生成成功', '牌型表已生成（%d 副）\n庄位已填入每副牌的标准结果位' % count)
+
+    def _refresh_standard_tab(self):
+        """重新读取 self.data 后，刷新标准结果 tab 的行（不重建整个 UI）。"""
+        tree = getattr(self, 'standard_tree', None)
+        if tree is None:
+            return
+        existing_iids = set(tree.get_children())
+        new_boards = set(range(1, self.boards_count + 1))
+
+        for bn_str in existing_iids:
+            bn = int(bn_str)
+            if bn > self.boards_count:
+                tree.delete(bn_str)
+                self._standard_items.pop(bn, None)
+                self.standard_input_vars.pop(bn, None)
+
+        for bn in range(1, self.boards_count + 1):
+            bn_str = str(bn)
+            board_data = self.data['boards'].get(bn, {})
+            inferred = board_data.get('std_contract_full', '') or board_data.get('std_contract_raw', '')
+            default_declarer = declarer_by_board(bn)
+
+            if bn_str in existing_iids:
+                item = self._standard_items[bn]
+                var = self.standard_input_vars.get(bn)
+                if var is None:
+                    var = tk.StringVar(value=str(inferred) if inferred else '')
+                    self.standard_input_vars[bn] = var
+                    var.trace_add('write', lambda *a, b=bn: self._on_standard_input(b))
+                else:
+                    var.set(str(inferred) if inferred else '')
+                self._update_standard_row(bn)
+            else:
+                input_var = tk.StringVar(value=str(inferred) if inferred else '')
+                self.standard_input_vars[bn] = input_var
+                row_idx = bn - 1
+                tag = 'odd' if row_idx % 2 == 1 else 'even'
+                item = tree.insert('', 'end', iid=bn_str, values=(
+                    bn, default_declarer, '', '', ''
+                ), tags=(tag,))
+                input_var.trace_add('write', lambda *a, b=bn: self._on_standard_input(b))
+                tree.set(item, 'input', str(inferred) if inferred else '')
+                self._standard_items[bn] = item
+                self._update_standard_row(bn)
 
 
 class BatchStandardDialog(tk.Toplevel):
