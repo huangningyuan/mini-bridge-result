@@ -3792,7 +3792,15 @@ class SeatingAutoDialog(tk.Toplevel):
         if not self.all_students:
             messagebox.showwarning('提示', '没有活跃学生，无法添加新搭档')
             return
-        dlg = AddPartnerDialog(self, self.all_students)
+        used = set()
+        for p in self.pairs:
+            used.add(p['p1'])
+            used.add(p['p2'])
+        available = [s for s in self.all_students if s not in used]
+        if len(available) < 2:
+            messagebox.showwarning('提示', f'只有 {len(available)} 个未搭档的学生，无法组成新搭档')
+            return
+        dlg = AddPartnerDialog(self, available, len(available))
         self.wait_window(dlg)
         if dlg.result:
             self.pairs.append({
@@ -3832,29 +3840,30 @@ class SeatingAutoDialog(tk.Toplevel):
 
 
 class AddPartnerDialog(tk.Toplevel):
-    def __init__(self, parent, all_students):
+    def __init__(self, parent, available_students, available_count):
         super().__init__(parent)
         self.title('添加新搭档')
         self.result = None
         self.transient(parent)
         self.grab_set()
-        self.all_students = all_students
-        self.title('')
 
-        ttk.Label(self, text='搭档 1').grid(row=0, column=0, padx=10, pady=10, sticky='e')
-        self.cb1 = ttk.Combobox(self, values=all_students, width=15)
-        self.cb1.grid(row=0, column=1, padx=5, pady=10)
+        ttk.Label(self, text=f'还有 {available_count} 个未搭档的学生，从中选择两人组成新搭档',
+                  foreground='gray').grid(row=0, column=0, columnspan=2, padx=10, pady=(10, 5))
 
-        ttk.Label(self, text='搭档 2').grid(row=1, column=0, padx=10, pady=10, sticky='e')
-        self.cb2 = ttk.Combobox(self, values=all_students, width=15)
-        self.cb2.grid(row=1, column=1, padx=5, pady=10)
+        ttk.Label(self, text='搭档 1').grid(row=1, column=0, padx=10, pady=10, sticky='e')
+        self.cb1 = ttk.Combobox(self, values=available_students, width=15)
+        self.cb1.grid(row=1, column=1, padx=5, pady=10)
+
+        ttk.Label(self, text='搭档 2').grid(row=2, column=0, padx=10, pady=10, sticky='e')
+        self.cb2 = ttk.Combobox(self, values=available_students, width=15)
+        self.cb2.grid(row=2, column=1, padx=5, pady=10)
 
         self.avg_var = tk.StringVar(value='10.0')
-        ttk.Label(self, text='平均VP').grid(row=2, column=0, padx=10, pady=10, sticky='e')
-        ttk.Entry(self, textvariable=self.avg_var, width=15).grid(row=2, column=1, padx=5, pady=10)
+        ttk.Label(self, text='平均VP').grid(row=3, column=0, padx=10, pady=10, sticky='e')
+        ttk.Entry(self, textvariable=self.avg_var, width=15).grid(row=3, column=1, padx=5, pady=10)
 
         btn_frame = ttk.Frame(self)
-        btn_frame.grid(row=3, column=0, columnspan=2, pady=15)
+        btn_frame.grid(row=4, column=0, columnspan=2, pady=15)
         ttk.Button(btn_frame, text='确定', command=self._ok).pack(side='left', padx=10)
         ttk.Button(btn_frame, text='取消', command=self.destroy).pack(side='left', padx=10)
 
