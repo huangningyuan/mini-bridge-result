@@ -1,10 +1,11 @@
 ﻿import re
 from pathlib import Path
+
 from openpyxl import load_workbook, Workbook
 
-from src.project import list_matches, get_score_summary_path
-from src.match_editor import load_match_data
 from src.formats import apply_summary_format
+from src.match_editor import load_match_data
+from src.project import list_matches, get_score_summary_path
 
 
 def _parse_match_num(path):

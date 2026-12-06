@@ -54,6 +54,7 @@ class ProjectWindow(tk.Toplevel):
         ttk.Button(top, text='学生名单管理', command=self._manage_students).pack(side='left', padx=3)
         ttk.Button(top, text='比赛设置', command=self._match_settings).pack(side='left', padx=3)
         ttk.Button(top, text='新建比赛', command=self._new_match).pack(side='left', padx=3)
+        ttk.Button(top, text='删除比赛', command=self._delete_match).pack(side='left', padx=3)
 
         cols = ('number', 'boards', 'tables')
         self.tree = ttk.Treeview(tab, columns=cols, show='headings', height=20)
@@ -66,6 +67,7 @@ class ProjectWindow(tk.Toplevel):
         self.tree.tag_configure('odd', background='#f5f5f5')
         self.tree.pack(fill='both', expand=True, side='left')
         self.tree.bind('<Double-1>', lambda e: self._open_match())
+        self.tree.bind('<Delete>', lambda e: self._delete_match())
 
         self._refresh_match_list()
 
@@ -606,6 +608,27 @@ class ProjectWindow(tk.Toplevel):
         match_number = int(sel[0])
         from .match_editor import MatchEditorWindow
         MatchEditorWindow(self, self.project_dir, match_number)
+
+    def _delete_match(self):
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showwarning('提示', '请先选中要删除的比赛')
+            return
+        nums = sorted([int(s) for s in sel])
+        names = '、'.join(['第%d场' % n for n in nums])
+        if not messagebox.askyesno('确认删除',
+                                   '确定要删除 %s 吗？\n删除后成绩和牌型表文件将一起移除，无法恢复。' % names):
+            return
+        from . import project as p
+        removed_total = []
+        for n in nums:
+            removed = p.delete_match(self.project_dir, n)
+            removed_total.extend(removed)
+        self._refresh_match_list()
+        if removed_total:
+            messagebox.showinfo('已删除', '已删除 %s\n共移除 %d 个文件' % (names, len(removed_total)))
+        else:
+            messagebox.showwarning('提示', '未找到对应文件，可能已被删除')
 
     def _refresh_hw_points_tab(self):
         for item in self.hw_points_tree.get_children():

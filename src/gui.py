@@ -1,5 +1,5 @@
-import os
 import json
+import os
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
@@ -42,7 +42,7 @@ def set_recent_hw_dir(d):
     cfg['recent_hw_dir'] = d
     save_global_config(cfg)
 
-from .gui_dialogs import NewProjectDialog, StudentManageDialog, SettingsDialog, NewMatchDialog
+from .gui_dialogs import NewProjectDialog
 from .gui_project import ProjectWindow
 class MainWindow(tk.Tk):
     def __init__(self):
