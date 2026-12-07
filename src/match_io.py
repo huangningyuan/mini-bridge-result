@@ -60,6 +60,7 @@ def load_match_data(project_dir, match_number):
     col_grade_ew_vp = grade_col_map.get('东西VP')
     col_grade_done = grade_col_map.get('完成牌数')
     col_grade_settle = grade_col_map.get('结算副数')
+    col_grade_start_board = grade_col_map.get('起始牌号')
 
     def _cell_val(r, col, default=None):
         if not col:
@@ -131,6 +132,11 @@ def load_match_data(project_dir, match_number):
                     raw_ew_adj = 0
                 data['_raw_adj_for_bonus'][a_val] = (raw_ns_adj, raw_ew_adj)
 
+                start_board_val = _cell_val(r, col_grade_start_board, '')
+
+                name_count = sum(1 for n in [north, south, east, west] if _valid_name(n))
+                is_three = name_count == 3
+
                 table = {
                     'table_num': a_val,
                     'north': north,
@@ -143,6 +149,8 @@ def load_match_data(project_dir, match_number):
                     'ew_adj': 0,
                     'completed': done_boards or 0,
                     'settle_boards': settle_boards,
+                    'three_person': is_three,
+                    'start_board': str(start_board_val).strip() if start_board_val else '',
                 }
                 data['tables'].append(table)
             elif isinstance(a_val, str) and a_val.strip():
@@ -266,7 +274,10 @@ def load_match_data(project_dir, match_number):
         col_correct = col_map.get('定约正确', 8)
         col_lead_ok = col_map.get('首引检查', None)
 
-        std_raw = str(ws2.cell(header_row2, col_contract).value or '').strip()
+        std_raw_val = ws2.cell(header_row2, col_contract).value
+        std_raw = '' if std_raw_val is None else str(std_raw_val).strip()
+        if std_raw in ('定约',):
+            std_raw = ''
         try:
             std_score = int(ws2.cell(header_row2 + 1, col_std_score).value) if col_std_score and ws2.cell(header_row2 + 1, col_std_score).value is not None else None
         except (ValueError, TypeError):
@@ -274,19 +285,37 @@ def load_match_data(project_dir, match_number):
 
         std_parsed = _parse_contract_part(std_raw)
         is_declarer_placeholder = (not is_old_fmt and len(std_raw) == 1 and std_raw in ('N', 'E', 'S', 'W'))
-        if std_parsed is None and not is_declarer_placeholder:
-            continue
 
-        std_full = std_raw
-        if std_parsed and not _has_result_suffix(std_raw) and std_score is not None:
-            decl, level, suit = std_parsed
-            td = score_to_trick_diff(level, suit, std_score, decl)
-            if td is not None:
-                std_full = format_result_string(decl, level, suit, td)
+        std_full = ''
+        std_raw_clean = ''
+        if std_parsed is not None:
+            std_raw_clean = std_raw
+            std_full = std_raw
+            if not _has_result_suffix(std_raw) and std_score is not None:
+                decl, level, suit = std_parsed
+                td = score_to_trick_diff(level, suit, std_score, decl)
+                if td is not None:
+                    std_full = format_result_string(decl, level, suit, td)
+        elif is_declarer_placeholder:
+            std_raw_clean = std_raw
+
+        has_table_row = False
+        for r in range(header_row2 + 1, ws2.max_row + 1):
+            tn = ws2.cell(r, col_table).value
+            if isinstance(tn, int):
+                has_table_row = True
+                break
+
+        if is_old_fmt:
+            if std_parsed is None:
+                continue
+        else:
+            if std_parsed is None and not is_declarer_placeholder and not has_table_row:
+                continue
 
         board_info = {
             'board_num': board_num,
-            'std_contract_raw': std_raw,
+            'std_contract_raw': std_raw_clean,
             'std_contract_full': std_full,
             'std_score': std_score,
             'table_rows': {},
@@ -471,4 +500,35 @@ def load_match_data(project_dir, match_number):
         board_info.pop('_has_lead_ok_col', None)
 
     wb.close()
+
+    for table in data['tables']:
+        if not table.get('three_person'):
+            continue
+        sb = str(table.get('start_board', '') or '').strip()
+        if sb.isdigit():
+            continue
+        manual = {}
+        for ps in data.get('personal_stats', []):
+            if ps.get('table_num') != table.get('table_num'):
+                continue
+            name = ps.get('name', '')
+            if not name:
+                continue
+            seat_names_here = {
+                'N': str(table.get('north', '') or '').strip(),
+                'S': str(table.get('south', '') or '').strip(),
+                'E': str(table.get('east', '') or '').strip(),
+                'W': str(table.get('west', '') or '').strip(),
+            }
+            seat_name_set = set(v for v in seat_names_here.values() if v)
+            if name not in seat_name_set:
+                continue
+            manual[name] = {
+                'declarer': ps.get('declarer_count', ''),
+                'contract_ok': ps.get('contract_ok_count', ''),
+                'lead_err': ps.get('lead_errors', ''),
+            }
+        if manual:
+            table['_manual_pstats'] = manual
+
     return data

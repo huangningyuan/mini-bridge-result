@@ -596,45 +596,40 @@ class BoardEntryDialog(tk.Toplevel):
         ttk.Label(self, text='牌号: %d  庄家: %s' % (board_num, declarer),
                   font=('', 11, 'bold')).grid(row=0, column=0, columnspan=3, padx=15, pady=10, sticky='w')
 
-        ttk.Label(self, text='实际得分(NS视角):').grid(row=1, column=0, padx=15, pady=5, sticky='e')
-        self.score_var = tk.StringVar(value=str(row_data.get('actual_score', '') or ''))
-        ttk.Entry(self, textvariable=self.score_var, width=15).grid(row=1, column=1, sticky='w')
-
-        ttk.Label(self, text='定约输入(如 N4H+2):').grid(row=2, column=0, padx=15, pady=5, sticky='e')
+        ttk.Label(self, text='定约和结果(如 N4H+2):').grid(row=1, column=0, padx=15, pady=5, sticky='e')
         self.contract_var = tk.StringVar(value=ci)
-        ttk.Entry(self, textvariable=self.contract_var, width=20).grid(row=2, column=1, sticky='w')
+        ttk.Entry(self, textvariable=self.contract_var, width=20).grid(row=1, column=1, sticky='w')
 
-        ttk.Label(self, text='首引牌张:').grid(row=3, column=0, padx=15, pady=5, sticky='e')
+        ttk.Label(self, text='首引牌张:').grid(row=2, column=0, padx=15, pady=5, sticky='e')
         self.lead_var = tk.StringVar(value=str(row_data.get('lead', '') or ''))
-        ttk.Entry(self, textvariable=self.lead_var, width=15).grid(row=3, column=1, sticky='w')
+        ttk.Entry(self, textvariable=self.lead_var, width=15).grid(row=2, column=1, sticky='w')
 
         cur_lok = row_data.get('lead_ok')
         self.lead_ok_var = tk.StringVar(value=cur_lok or '')
         lead_row = ttk.Frame(self)
-        lead_row.grid(row=4, column=0, columnspan=3, padx=15, pady=5, sticky='w')
+        lead_row.grid(row=3, column=0, columnspan=3, padx=15, pady=5, sticky='w')
         ttk.Label(lead_row, text='首引检查:').pack(side='left', padx=(0, 5))
         for val, label, color in [('', '不检查', 'black'), ('ok', '✓正确', '#008800'),
                                   ('err', '✗错误', '#cc0000'), ('bad_hand', '手外', '#cc6600')]:
             rb = ttk.Radiobutton(lead_row, text=label, variable=self.lead_ok_var, value=val)
             rb.pack(side='left', padx=4)
 
-        ttk.Label(self, text='备注:').grid(row=5, column=0, padx=15, pady=5, sticky='e')
+        ttk.Label(self, text='备注:').grid(row=4, column=0, padx=15, pady=5, sticky='e')
         self.remark_var = tk.StringVar(value=str(row_data.get('remark', '') or ''))
-        ttk.Entry(self, textvariable=self.remark_var, width=30).grid(row=5, column=1, sticky='w')
+        ttk.Entry(self, textvariable=self.remark_var, width=30).grid(row=4, column=1, sticky='w')
 
         std_text = standard_vars.get(board_num, tk.StringVar()).get()
-        ttk.Label(self, text='当前标准结果: %s' % (std_text or '(未录入)'),
-                  foreground='gray').grid(row=6, column=0, columnspan=2, padx=15, pady=10, sticky='w')
+        ttk.Label(self, text='当前标准结果: %s  (实际得分自动根据定约计算)' % (std_text or '(未录入)'),
+                  foreground='gray').grid(row=5, column=0, columnspan=2, padx=15, pady=10, sticky='w')
 
         btn_frame = ttk.Frame(self)
-        btn_frame.grid(row=7, column=0, columnspan=3, pady=20)
+        btn_frame.grid(row=6, column=0, columnspan=3, pady=20)
         ttk.Button(btn_frame, text='确定', command=self._ok).pack(side='left', padx=10)
         ttk.Button(btn_frame, text='取消', command=self.destroy).pack(side='left', padx=10)
 
     def _ok(self):
         lok = self.lead_ok_var.get().strip() or None
         self.result = {
-            'actual_score': self.score_var.get().strip(),
             'contract_input': self.contract_var.get().strip(),
             'lead': self.lead_var.get().strip(),
             'lead_ok': lok,
