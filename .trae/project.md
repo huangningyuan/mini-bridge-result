@@ -67,9 +67,10 @@ exe 目录/
 ```
 用户指定目录/                     # 项目根目录（初始化时创建）
 ├── 成绩/
-│   ├── {项目名}比赛成绩.xlsx    # 比赛成绩汇总（外部导入解析，默认文件夹名+比赛成绩.xlsx，文件名可在 project.json 中修改）
+│   ├── {自定义}.xlsx            # 比赛成绩汇总（文件名可自动推断：识别含"课堂打牌"+"定约选择" sheet 的 .xlsx；默认文件夹名+比赛成绩.xlsx）
 │   ├── match1.xlsx / 1.xlsx    # 每节课自动生成，自动编号；前缀由 project.json 的 match_file_prefix 决定，默认 "match"，可为空字符串
 │   ├── match2.xlsx / 2.xlsx
+│   ├── 记分模板.xlsx / ...       # 其他非汇总表、非 match 的 .xlsx 不会被误识别
 │   └── ...
 ├── 牌型表/
 │   ├── 1.pbn                     # PBN 牌型文件（源数据，程序直接读取）
@@ -1127,6 +1128,7 @@ ew_vp = calc_vp(ew_final_imp, settle_boards)   # 负值自动交换胜负方
   "lead_penalty_imp": 1,
   "last_match_number": 0,
   "score_summary_filename": "2026秋比赛成绩.xlsx",
+  "match_file_prefix": "",
   "hw_total_boards": 8
 }
 ```
@@ -1137,7 +1139,8 @@ ew_vp = calc_vp(ew_final_imp, settle_boards)   # 负值自动交换胜负方
 | track_opening_lead | 是否考察首攻（默认 true）。**true 时**：成绩 sheet 个人统计区写入首引列、允许自动判罚首引、同步时创建"首引" sheet；**false 时**：跳过以上所有 |
 | lead_penalty_imp | 每个首攻错误扣多少 IMP（默认 1），桌级汇总时：NS 组扣 (N错+S错)×lead_penalty_imp，EW 组扣 (E错+W错)×lead_penalty_imp。**设为 0 时**视为不考察首引，同步到汇总表时不创建"首引" sheet |
 | last_match_number | 上次新建的 match 编号，用于自动编号 |
-| score_summary_filename | 比赛成绩汇总 Excel 文件名，放在 `成绩/` 子目录下。默认值为「项目文件夹名+比赛成绩.xlsx」，用户可手动修改 |
+| score_summary_filename | 比赛成绩汇总 Excel 文件名，放在 `成绩/` 子目录下。**自动推断**：打开旧项目时，扫描成绩目录里所有非 match 的 .xlsx，找到 sheet 同时含"课堂打牌"+"定约选择"的文件，自动写入此字段并回写 project.json。找不到时回退到默认值「项目文件夹名+比赛成绩.xlsx」。旧 project.json 缺失此字段或指向的文件不存在时也会触发重新推断 |
+| match_file_prefix | match 文件编号前的前缀（默认 `"match"`，无前缀项目为空字符串 `""`）。**自动推断**：打开旧项目时扫描成绩目录，取出现次数最多的前缀回写。新项目空目录默认 `"match"`。详情见 5.1 节 |
 | hw_total_boards | 课后练习默认总牌数（默认 8），导入课后练习时作为初始值，可手动覆盖 |
 
 ### bonus 的推断与存储

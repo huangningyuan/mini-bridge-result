@@ -31,6 +31,31 @@ def _infer_prefix_from_existing(scores_dir):
     return counts.most_common(1)[0][0]
 
 
+def _infer_score_summary_filename(scores_dir):
+    """扫描成绩目录里所有非 match 的 .xlsx，尝试打开识别汇总表格式
+    （sheet 同时含 '课堂打牌' 和 '定约选择'），找到返回文件名，找不到返回 None。"""
+    if not os.path.isdir(scores_dir):
+        return None
+    match_names = set(f for p, n, f in _scan_match_files(scores_dir))
+    for f in os.listdir(scores_dir):
+        if not f.lower().endswith('.xlsx'):
+            continue
+        if f in match_names:
+            continue
+        fpath = os.path.join(scores_dir, f)
+        if not os.path.isfile(fpath):
+            continue
+        try:
+            wb = openpyxl.load_workbook(fpath, read_only=True)
+            names = wb.sheetnames
+            wb.close()
+            if '课堂打牌' in names and '定约选择' in names:
+                return f
+        except Exception:
+            continue
+    return None
+
+
 def init_project(project_dir):
     """Initialize a new project directory structure."""
     _ensure_dir(project_dir)
@@ -41,12 +66,13 @@ def init_project(project_dir):
     if not os.path.exists(config_path):
         scores_dir = os.path.join(project_dir, '成绩')
         prefix = _infer_prefix_from_existing(scores_dir)
+        inferred_summary = _infer_score_summary_filename(scores_dir)
         config = {
             'auto_declarer_by_board': True,
             'track_opening_lead': False,
             'lead_penalty_imp': 1,
             'last_match_number': 0,
-            'score_summary_filename': _default_score_summary_filename(project_dir),
+            'score_summary_filename': inferred_summary or _default_score_summary_filename(project_dir),
             'match_file_prefix': prefix,
             'hw_total_boards': 8,
             'nt_option_3': '02',
@@ -66,9 +92,26 @@ def load_project_config(project_dir):
         return init_project(project_dir)
     with open(path, 'r', encoding='utf-8') as f:
         cfg = json.load(f)
+    dirty = False
+    scores_dir = os.path.join(project_dir, '成绩')
     if 'match_file_prefix' not in cfg:
-        scores_dir = os.path.join(project_dir, '成绩')
         cfg['match_file_prefix'] = _infer_prefix_from_existing(scores_dir)
+        dirty = True
+    if 'score_summary_filename' not in cfg:
+        inferred = _infer_score_summary_filename(scores_dir)
+        if inferred:
+            cfg['score_summary_filename'] = inferred
+        else:
+            cfg['score_summary_filename'] = _default_score_summary_filename(project_dir)
+        dirty = True
+    else:
+        cur_path = os.path.join(scores_dir, cfg['score_summary_filename'])
+        if not os.path.exists(cur_path):
+            inferred = _infer_score_summary_filename(scores_dir)
+            if inferred:
+                cfg['score_summary_filename'] = inferred
+                dirty = True
+    if dirty:
         save_project_config(project_dir, cfg)
     return cfg
 
