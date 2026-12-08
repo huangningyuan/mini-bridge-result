@@ -86,3 +86,30 @@ def declarer_by_board(board_num):
 
 def lead_seat(declarer):
     return DIRS[(DIRS.index(declarer) + 1) % 4]
+
+
+def is_valid_three_table(table_info):
+    """判断三人桌的起始牌号是否有效（四人桌一律返回 True）。
+
+    两个条件必须同时满足：
+    1. start_board 是有效正整数
+    2. 起始牌号对应的明手方位 = 桌名单里的实际空缺方位
+    """
+    occupied = [
+        pos for pos in ['N', 'E', 'S', 'W']
+        if str(table_info.get({'N': 'north', 'E': 'east', 'S': 'south', 'W': 'west'}[pos], '') or '').strip()
+    ]
+    if len(occupied) != 3:
+        return True
+    sb_str = str(table_info.get('start_board', '') or '').strip()
+    if not sb_str.isdigit():
+        return False
+    sb_int = int(sb_str)
+    if sb_int < 1:
+        return False
+    decl_start = declarer_by_board(sb_int)
+    dummy_expected = PARTNER[decl_start]
+    empty_positions = [p for p in ['N', 'E', 'S', 'W'] if p not in occupied]
+    if len(empty_positions) != 1:
+        return False
+    return empty_positions[0] == dummy_expected

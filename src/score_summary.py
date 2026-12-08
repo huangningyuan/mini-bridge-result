@@ -3,7 +3,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook, Workbook
 
-from src.formats import apply_summary_format
+from src.formats import apply_summary_format, is_valid_three_table
 from src.match_io import load_match_data
 from src.project import list_matches, get_score_summary_path, match_number_from_filename
 
@@ -79,8 +79,7 @@ def clear_match_from_summary(project_dir, match_num):
                     continue
         if col is None:
             continue
-        for r in range(2, ws.max_row + 1):
-            ws.cell(r, col).value = None
+        ws.delete_cols(col, 1)
         cleared = True
 
     if cleared:
@@ -948,7 +947,14 @@ def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
 
     for mn in write_nums:
         data = all_data[mn]
+        valid_tables = {
+            t['table_num'] for t in data['tables']
+            if t.get('table_num') is not None and is_valid_three_table(t)
+        }
         for p in data['personal_stats']:
+            tn = p.get('table_num')
+            if tn is not None and tn not in valid_tables:
+                continue
             name = str(p.get('name', '')).strip()
             if name and name not in students:
                 new_r = ws.max_row + 1
@@ -958,7 +964,14 @@ def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
     student_rates = {}
     for mn in write_nums:
         data = all_data[mn]
+        valid_tables = {
+            t['table_num'] for t in data['tables']
+            if t.get('table_num') is not None and is_valid_three_table(t)
+        }
         for p in data['personal_stats']:
+            tn = p.get('table_num')
+            if tn is not None and tn not in valid_tables:
+                continue
             name = str(p.get('name', '')).strip()
             rate = p.get('correct_rate')
             if name and name in students and rate is not None:
@@ -1027,7 +1040,14 @@ def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
 
     for mn in write_nums:
         data = all_data[mn]
+        valid_tables = {
+            t['table_num'] for t in data['tables']
+            if t.get('table_num') is not None and is_valid_three_table(t)
+        }
         for p in data['personal_stats']:
+            tn = p.get('table_num')
+            if tn is not None and tn not in valid_tables:
+                continue
             name = str(p.get('name', '')).strip()
             if name and name not in students:
                 new_r = ws.max_row + 1
@@ -1037,7 +1057,14 @@ def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
     student_errors = {}
     for mn in write_nums:
         data = all_data[mn]
+        valid_tables = {
+            t['table_num'] for t in data['tables']
+            if t.get('table_num') is not None and is_valid_three_table(t)
+        }
         for p in data['personal_stats']:
+            tn = p.get('table_num')
+            if tn is not None and tn not in valid_tables:
+                continue
             name = str(p.get('name', '')).strip()
             err = p.get('lead_errors')
             if name and name in students and err is not None:
