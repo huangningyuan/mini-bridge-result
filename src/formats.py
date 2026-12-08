@@ -1,4 +1,4 @@
-from openpyxl.styles import Alignment, Font
+from openpyxl.styles import Alignment, Border, Font, Side
 
 DEFAULT_FONT_NAME = '等线'
 CENTER_ALIGN = Alignment(horizontal='center', vertical='center')
@@ -63,10 +63,38 @@ def apply_grade_format(ws):
 def apply_summary_format(ws, sheet_name):
     cfg = SUMMARY_SHEET_FORMATS.get(sheet_name, {'font_size': 18})
     size = cfg['font_size']
-    for row in ws.iter_rows(min_row=1, max_row=ws.max_row, max_col=ws.max_column):
+
+    last_col = 0
+    for c in range(ws.max_column, 0, -1):
+        for r in range(1, ws.max_row + 1):
+            if ws.cell(r, c).value is not None:
+                last_col = c
+                break
+        if last_col:
+            break
+
+    last_row = 0
+    for r in range(ws.max_row, 0, -1):
+        for c in range(1, last_col + 1):
+            if ws.cell(r, c).value is not None:
+                last_row = r
+                break
+        if last_row:
+            break
+
+    thin = Side(style='thin', color='000000')
+    thick = Side(style='thick', color='000000')
+
+    for row in ws.iter_rows(min_row=1, max_row=last_row or ws.max_row, max_col=last_col or ws.max_column):
         for cell in row:
             cell.font = _font(size, bold=(cell.row == 1))
             cell.alignment = CENTER_ALIGN
+
+            l_border = thick if cell.column == 1 else thin
+            r_border = thick if cell.column == (last_col or ws.max_column) else thin
+            t_border = thick if cell.row == 1 else thin
+            b_border = thick if cell.row == (last_row or ws.max_row) else thin
+            cell.border = Border(left=l_border, right=r_border, top=t_border, bottom=b_border)
 
 DIRS = ['N', 'E', 'S', 'W']
 PARTNER = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}

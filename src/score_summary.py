@@ -309,8 +309,14 @@ def sync_score_summary(project_dir, match_num=None):
 
 
 def _ensure_match_columns(ws, match_nums, header_row=1):
+    last_valid_col = 0
+    for c in range(ws.max_column, 0, -1):
+        if ws.cell(header_row, c).value is not None:
+            last_valid_col = c
+            break
+
     existing = {}
-    for c in range(1, ws.max_column + 1):
+    for c in range(1, last_valid_col + 1):
         h = ws.cell(header_row, c).value
         if h is not None:
             try:
@@ -318,11 +324,44 @@ def _ensure_match_columns(ws, match_nums, header_row=1):
             except (ValueError, TypeError):
                 pass
 
-    for mn in match_nums:
-        if mn not in existing:
-            new_col = ws.max_column + 1
-            ws.cell(header_row, new_col, mn)
-            existing[mn] = new_col
+    missing = [mn for mn in sorted(match_nums) if mn not in existing]
+    if not missing:
+        return existing
+
+    full_order = sorted(list(existing.keys()) + missing)
+
+    def calc_pos(mn, cur_existing):
+        idx = full_order.index(mn)
+        pos = None
+        for i in range(idx - 1, -1, -1):
+            if full_order[i] in cur_existing:
+                pos = cur_existing[full_order[i]] + 1
+                break
+        if pos is None:
+            for i in range(idx + 1, len(full_order)):
+                if full_order[i] in cur_existing:
+                    pos = cur_existing[full_order[i]]
+                    break
+        if pos is None:
+            pos = last_valid_col + 1
+        return pos
+
+    pending = set(missing)
+    while pending:
+        best_mn = None
+        best_pos = None
+        for mn in pending:
+            p = calc_pos(mn, existing)
+            if best_pos is None or p > best_pos:
+                best_pos = p
+                best_mn = mn
+        ws.insert_cols(best_pos)
+        ws.cell(header_row, best_pos, best_mn)
+        for k in list(existing.keys()):
+            if existing[k] >= best_pos:
+                existing[k] += 1
+        existing[best_mn] = best_pos
+        pending.remove(best_mn)
 
     return existing
 
