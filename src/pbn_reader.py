@@ -2,7 +2,7 @@ import os
 import re
 
 from openpyxl import Workbook
-from openpyxl.styles import Font, Alignment, PatternFill
+from openpyxl.styles import Border, Font, Alignment, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from .formats import DIRS, PARTNER
@@ -282,6 +282,12 @@ _BOARD_XLSX_ODD_FILL = PatternFill(start_color='FFCC99FF', end_color='FFCC99FF',
 _BOARD_XLSX_EVEN_FILL = PatternFill(start_color='FF99CCFF', end_color='FF99CCFF', fill_type='solid')
 _BOARD_XLSX_FONT = Font(name='宋体', size=28, bold=True)
 _BOARD_XLSX_ALIGN = Alignment(horizontal='center', vertical='center')
+_BOARD_XLSX_BORDER = Border(
+    left=Side(style='thin', color='000000'),
+    right=Side(style='thin', color='000000'),
+    top=Side(style='thin', color='000000'),
+    bottom=Side(style='thin', color='000000'),
+)
 _BOARD_XLSX_COL_WIDTH = 13.0
 _BOARD_XLSX_ROW_HEIGHT_H1 = 35.25
 _BOARD_XLSX_ROW_HEIGHT_H2 = 40.5
@@ -308,11 +314,13 @@ def write_board_table_excel(pbn_path, output_path):
             cell = ws.cell(row=1, column=c, value=val)
             cell.font = _BOARD_XLSX_FONT
             cell.alignment = _BOARD_XLSX_ALIGN
+            cell.border = _BOARD_XLSX_BORDER
     for c, val in enumerate(headers_r2, 1):
         if val is not None:
             cell = ws.cell(row=2, column=c, value=val)
             cell.font = _BOARD_XLSX_FONT
             cell.alignment = _BOARD_XLSX_ALIGN
+            cell.border = _BOARD_XLSX_BORDER
 
     for i, row in enumerate(rows):
         r = i + 3
@@ -335,6 +343,7 @@ def write_board_table_excel(pbn_path, output_path):
             cell.font = _BOARD_XLSX_FONT
             cell.alignment = _BOARD_XLSX_ALIGN
             cell.fill = fill
+            cell.border = _BOARD_XLSX_BORDER
 
     for col_letter in [get_column_letter(c) for c in range(1, 11)]:
         ws.column_dimensions[col_letter].width = _BOARD_XLSX_COL_WIDTH
