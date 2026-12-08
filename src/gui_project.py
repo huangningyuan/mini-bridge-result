@@ -12,7 +12,7 @@ except ImportError:
 
 from .gui_dialogs import StudentManageDialog, SettingsDialog, NewMatchDialog
 from .score_summary import (
-    sync_score_summary, parse_homework_file,
+    parse_homework_file,
     import_homework_to_summary, remove_homework_from_summary
 )
 from .project import load_project_config, save_project_config
@@ -78,7 +78,6 @@ class ProjectWindow(tk.Toplevel):
 
         toolbar = ttk.Frame(tab)
         toolbar.pack(fill='x', pady=(0, 5))
-        ttk.Button(toolbar, text='同步到汇总表', command=self._sync_score_summary).pack(side='left', padx=3)
         ttk.Button(toolbar, text='导入课后练习', command=self._import_homework).pack(side='left', padx=3)
         ttk.Button(toolbar, text='删除课后练习', command=self._remove_homework).pack(side='left', padx=3)
         self.sync_status = ttk.Label(toolbar, text='', foreground='gray')
@@ -180,16 +179,6 @@ class ProjectWindow(tk.Toplevel):
     def _get_summary_path(self):
         from .project import get_score_summary_path
         return get_score_summary_path(self.project_dir)
-
-    def _sync_score_summary(self):
-        try:
-            sync_score_summary(self.project_dir)
-            self._refresh_all_tabs()
-            import datetime
-            now = datetime.datetime.now().strftime('%H:%M:%S')
-            self.sync_status.config(text='最后同步: %s' % now, foreground='green')
-        except Exception as e:
-            messagebox.showerror('同步失败', str(e))
 
     def _refresh_all_tabs(self):
         self._refresh_play_tab()

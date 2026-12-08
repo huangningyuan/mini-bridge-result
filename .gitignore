@@ -21,4 +21,4 @@ build/
 __pycache__/
 *.pyc
 *.spec
-project.json
+project.json.idea/runConfigurations/
