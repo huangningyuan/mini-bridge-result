@@ -13,7 +13,8 @@ except ImportError:
 from .gui_dialogs import StudentManageDialog, SettingsDialog, NewMatchDialog
 from .score_summary import (
     parse_homework_file,
-    import_homework_to_summary, remove_homework_from_summary
+    import_homework_to_summary, remove_homework_from_summary,
+    clear_match_from_summary
 )
 from .project import load_project_config, save_project_config
 
@@ -56,6 +57,7 @@ class ProjectWindow(tk.Toplevel):
         ttk.Button(top, text='新建比赛', command=self._new_match).pack(side='left', padx=3)
         ttk.Button(top, text='打开文件夹', command=self._open_folder).pack(side='left', padx=3)
         ttk.Button(top, text='删除比赛', command=self._delete_match).pack(side='left', padx=3)
+        ttk.Button(top, text='清除该场汇总', command=self._clear_match_summary).pack(side='left', padx=3)
 
         cols = ('number', 'boards', 'tables')
         self.tree = ttk.Treeview(tab, columns=cols, show='headings', height=20)
@@ -633,6 +635,21 @@ class ProjectWindow(tk.Toplevel):
             messagebox.showinfo('已删除', '已删除 %s\n共移除 %d 个文件' % (names, len(removed_total)))
         else:
             messagebox.showwarning('提示', '未找到对应文件，可能已被删除')
+
+    def _clear_match_summary(self):
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showwarning('提示', '请先选中要清除的比赛场次')
+            return
+        nums = sorted([int(s) for s in sel])
+        names = '、'.join(['第%d场' % n for n in nums])
+        if not messagebox.askyesno('确认清除',
+                                   '确定要清除 %s 在成绩汇总表中的数据吗？\n只会清空该场对应的列，不会删除成绩文件。' % names):
+            return
+        for n in nums:
+            clear_match_from_summary(self.project_dir, n)
+        self._refresh_all_tabs()
+        messagebox.showinfo('已清除', '已清除 %s 在汇总表中的数据' % names)
 
     def _refresh_hw_points_tab(self):
         for item in self.hw_points_tree.get_children():

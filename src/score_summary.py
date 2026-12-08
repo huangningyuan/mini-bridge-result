@@ -55,6 +55,198 @@ def _sort_data_rows(ws, header_row, data_end_row, sort_col, reverse=True):
             ws.cell(r, c).value = v
 
 
+def clear_match_from_summary(project_dir, match_num):
+    summary_path = Path(get_score_summary_path(project_dir))
+    if not summary_path.exists():
+        return False
+
+    wb = load_workbook(str(summary_path))
+
+    cleared = False
+    for sheet_name in ('课堂打牌', '定约选择', '首引'):
+        if sheet_name not in wb.sheetnames:
+            continue
+        ws = wb[sheet_name]
+        col = None
+        for c in range(1, ws.max_column + 1):
+            h = ws.cell(1, c).value
+            if h is not None:
+                try:
+                    if int(h) == match_num:
+                        col = c
+                        break
+                except (ValueError, TypeError):
+                    continue
+        if col is None:
+            continue
+        for r in range(2, ws.max_row + 1):
+            ws.cell(r, col).value = None
+        cleared = True
+
+    if cleared:
+        _recompute_table_play_after_clear(wb, match_num)
+        _recompute_contract_rate_after_clear(wb, match_num)
+        _recompute_lead_errors_after_clear(wb, match_num)
+        for name in ('课堂打牌', '定约选择', '首引'):
+            if name in wb.sheetnames:
+                apply_summary_format(wb[name], name)
+        wb.save(str(summary_path))
+
+    wb.close()
+    return cleared
+
+
+def _recompute_table_play_after_clear(wb, cleared_num):
+    if '课堂打牌' not in wb.sheetnames:
+        return
+    ws = wb['课堂打牌']
+    header_row = 1
+    rank_col = 1
+    p1_col = 2
+    p2_col = 3
+    avg_col = 4
+    partner_count_header = '搭档次数'
+
+    partner_count_col = None
+    match_cols = []
+    for c in range(1, ws.max_column + 1):
+        h = ws.cell(header_row, c).value
+        if h is not None:
+            if h == partner_count_header:
+                partner_count_col = c
+            else:
+                try:
+                    n = int(h)
+                    if n != cleared_num:
+                        match_cols.append((n, c))
+                except (ValueError, TypeError):
+                    pass
+    match_cols.sort(key=lambda x: x[0])
+
+    last_data_row = 1
+    for r in range(2, ws.max_row + 1):
+        p1 = ws.cell(r, p1_col).value
+        p2 = ws.cell(r, p2_col).value
+        if p1 and p2:
+            last_data_row = r
+
+    for r in range(2, last_data_row + 1):
+        count = 0
+        sum_v = 0.0
+        for _, col in match_cols:
+            v = ws.cell(r, col).value
+            if v is not None:
+                try:
+                    fv = float(v)
+                    count += 1
+                    sum_v += fv
+                except (ValueError, TypeError):
+                    pass
+        if partner_count_col:
+            ws.cell(r, partner_count_col, count)
+
+        avg_val = round(sum_v / count, 2) if count > 0 else None
+        ws.cell(r, avg_col, avg_val)
+
+    _sort_data_rows(ws, header_row, last_data_row, avg_col, reverse=True)
+    rank = 1
+    for r in range(header_row + 1, last_data_row + 1):
+        avg_val = ws.cell(r, avg_col).value
+        if avg_val is not None:
+            ws.cell(r, rank_col, rank)
+            rank += 1
+        else:
+            ws.cell(r, rank_col).value = None
+
+
+def _recompute_contract_rate_after_clear(wb, cleared_num):
+    if '定约选择' not in wb.sheetnames:
+        return
+    ws = wb['定约选择']
+    name_col = 1
+    avg_col = 2
+    header_row = 1
+
+    match_cols = []
+    for c in range(1, ws.max_column + 1):
+        h = ws.cell(header_row, c).value
+        if h is not None:
+            try:
+                n = int(h)
+                if n != cleared_num:
+                    match_cols.append((n, c))
+            except (ValueError, TypeError):
+                pass
+    match_cols.sort(key=lambda x: x[0])
+
+    student_end = _find_student_end_row(ws, name_col)
+
+    for r in range(2, student_end + 1):
+        vals = []
+        for _, col in match_cols:
+            v = ws.cell(r, col).value
+            if v is not None:
+                try:
+                    vals.append(float(v))
+                except (ValueError, TypeError):
+                    pass
+        avg_val = round(sum(vals) / len(vals), 2) if vals else None
+        ws.cell(r, avg_col).value = avg_val
+
+    _sort_data_rows(ws, header_row, student_end, avg_col, reverse=True)
+
+    total_r = student_end + 1
+    for _, col in match_cols:
+        col_vals = []
+        for r in range(2, student_end + 1):
+            v = ws.cell(r, col).value
+            if v is not None and v != '':
+                try:
+                    col_vals.append(float(v))
+                except (ValueError, TypeError):
+                    pass
+        avg_val = round(sum(col_vals) / len(col_vals), 2) if col_vals else None
+        ws.cell(total_r, col).value = avg_val
+
+
+def _recompute_lead_errors_after_clear(wb, cleared_num):
+    if '首引' not in wb.sheetnames:
+        return
+    ws = wb['首引']
+    name_col = 1
+    total_col = 2
+    header_row = 1
+
+    match_cols = []
+    for c in range(1, ws.max_column + 1):
+        h = ws.cell(header_row, c).value
+        if h is not None:
+            try:
+                n = int(h)
+                if n != cleared_num:
+                    match_cols.append((n, c))
+            except (ValueError, TypeError):
+                pass
+    match_cols.sort(key=lambda x: x[0])
+
+    student_end = _find_student_end_row(ws, name_col)
+
+    for r in range(2, student_end + 1):
+        total_val = 0
+        has_any = False
+        for _, col in match_cols:
+            v = ws.cell(r, col).value
+            if v is not None and v != '':
+                try:
+                    total_val += int(v)
+                    has_any = True
+                except (ValueError, TypeError):
+                    pass
+        ws.cell(r, total_col).value = total_val if has_any else None
+
+    _sort_data_rows(ws, header_row, student_end, total_col, reverse=True)
+
+
 def sync_score_summary(project_dir, match_num=None):
     from src.project import load_project_config
 
