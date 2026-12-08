@@ -24,7 +24,7 @@ def _collect_all_match_data(project_dir, only_nums=None):
     match_paths = list_matches(project_dir)
     match_nums = sorted(
         n for p in match_paths
-        if (n := _parse_match_num(p)) is not None and n != 1
+        if (n := _parse_match_num(p)) is not None
     )
     if only_nums is not None:
         match_nums = [n for n in match_nums if n in set(only_nums)]
