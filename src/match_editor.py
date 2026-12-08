@@ -34,6 +34,7 @@ from .gui_dialogs import (
 class MatchEditorWindow(tk.Toplevel):
     def __init__(self, parent, project_dir, match_number):
         super().__init__(parent)
+        self.transient(parent)
         self.title('比赛 %d - 成绩录入' % match_number)
         self.geometry('1100x750')
         self.transient(parent)

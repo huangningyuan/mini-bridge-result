@@ -1,4 +1,4 @@
-import os
+﻿import os
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
@@ -8,6 +8,7 @@ from .formats import pinyin_key as _pinyin_key, declarer_by_board
 class NewProjectDialog(tk.Toplevel):
     def __init__(self, parent):
         super().__init__(parent)
+        self.transient(parent)
         self.title('新建项目')
         self.result_dir = None
         self.transient(parent)
@@ -78,6 +79,7 @@ class NewProjectDialog(tk.Toplevel):
 class StudentManageDialog(tk.Toplevel):
     def __init__(self, parent, project_dir):
         super().__init__(parent)
+        self.transient(parent)
         self.title('学生名单管理')
         self.geometry('700x500')
         self.project_dir = project_dir
@@ -176,6 +178,7 @@ class StudentManageDialog(tk.Toplevel):
 class StudentInputDialog(tk.Toplevel):
     def __init__(self, parent):
         super().__init__(parent)
+        self.transient(parent)
         self.title('添加学生')
         self.name = None
         self.class_name = None
@@ -232,6 +235,7 @@ class SettingsDialog(tk.Toplevel):
 
     def __init__(self, parent, project_dir):
         super().__init__(parent)
+        self.transient(parent)
         self.title('比赛设置')
         self.project_dir = project_dir
         self.transient(parent)
@@ -332,6 +336,7 @@ class SettingsDialog(tk.Toplevel):
 class NewMatchDialog(tk.Toplevel):
     def __init__(self, parent, project_dir, on_created=None):
         super().__init__(parent)
+        self.transient(parent)
         self.title('新建比赛')
         self.project_dir = project_dir
         self.on_created = on_created
@@ -384,6 +389,7 @@ class NewMatchDialog(tk.Toplevel):
 class BatchStandardDialog(tk.Toplevel):
     def __init__(self, parent):
         super().__init__(parent)
+        self.transient(parent)
         self.title('批量填充标准结果')
         self.results = {}
         self.transient(parent)
@@ -425,6 +431,7 @@ class TableRosterDialog(tk.Toplevel):
 
     def __init__(self, parent, project_dir, table_num, existing_data, boards_count):
         super().__init__(parent)
+        self.transient(parent)
         self.title('桌%d - 名单编辑' % table_num)
         self.result = None
         self.table_num = table_num
@@ -584,6 +591,7 @@ class TableRosterDialog(tk.Toplevel):
 class BoardEntryDialog(tk.Toplevel):
     def __init__(self, parent, board_num, match_data, table_num, standard_vars):
         super().__init__(parent)
+        self.transient(parent)
         self.title('桌%d - 第 %d 副' % (table_num, board_num))
         self.result = None
         self.transient(parent)
@@ -641,6 +649,7 @@ class BoardEntryDialog(tk.Toplevel):
 class SeatingAutoDialog(tk.Toplevel):
     def __init__(self, parent, pairs, tables_count, all_students):
         super().__init__(parent)
+        self.transient(parent)
         self.title('自动填写座位 - 搭档排序')
         self.result = None
         self.transient(parent)
@@ -795,6 +804,7 @@ class SeatingAutoDialog(tk.Toplevel):
 class AddPartnerDialog(tk.Toplevel):
     def __init__(self, parent, available_students, available_count):
         super().__init__(parent)
+        self.transient(parent)
         self.title('添加新搭档')
         self.result = None
         self.transient(parent)

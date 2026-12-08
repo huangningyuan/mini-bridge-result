@@ -1,4 +1,4 @@
-import os
+﻿import os
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
@@ -22,6 +22,7 @@ from .project import load_project_config, save_project_config
 class ProjectWindow(tk.Toplevel):
     def __init__(self, parent, project_dir):
         super().__init__(parent)
+        self.transient(parent)
         self.title('项目：%s' % os.path.basename(project_dir))
         self.geometry('1100x700')
         self.project_dir = project_dir
