@@ -667,6 +667,8 @@ def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
     for mn in write_nums:
         data = all_data[mn]
         for t in data['tables']:
+            if t.get('settle_boards', 0) <= 0:
+                continue
             ns_key = _pair_key(t.get('north'), t.get('south'))
             ew_key = _pair_key(t.get('east'), t.get('west'))
             for key in (ns_key, ew_key):
@@ -680,6 +682,8 @@ def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
     for mn in write_nums:
         data = all_data[mn]
         for t in data['tables']:
+            if t.get('settle_boards', 0) <= 0:
+                continue
             ns_key = _pair_key(t.get('north'), t.get('south'))
             ew_key = _pair_key(t.get('east'), t.get('west'))
             if ns_key:
