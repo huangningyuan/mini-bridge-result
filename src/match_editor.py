@@ -3224,6 +3224,12 @@ class MatchEditorWindow(tk.Toplevel):
         try:
             from src.score_summary import sync_score_summary
             sync_score_summary(self.project_dir, match_num=self.match_number)
+            parent = self.master
+            if hasattr(parent, '_refresh_all_tabs'):
+                try:
+                    parent._refresh_all_tabs()
+                except Exception:
+                    pass
             messagebox.showinfo('保存并同步', 'match%d 已保存\n汇总表已同步' % self.match_number)
         except Exception as e:
             messagebox.showerror('同步失败', '保存成功但同步汇总表时出错:\n%s' % e)

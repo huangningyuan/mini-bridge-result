@@ -691,9 +691,7 @@ def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
         vps_map = pair_vps.get(key, {})
         for mn in write_nums:
             col = match_col_map[mn]
-            v = vps_map.get(mn)
-            if v is not None or not is_single:
-                ws.cell(r, col).value = v
+            ws.cell(r, col).value = vps_map.get(mn)
 
         if is_single:
             continue
@@ -774,9 +772,7 @@ def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
         rates_map = student_rates.get(name, {})
         for mn in write_nums:
             col = match_col_map[mn]
-            v = rates_map.get(mn)
-            if v is not None or not is_single:
-                ws.cell(r, col).value = v
+            ws.cell(r, col).value = rates_map.get(mn)
 
         if is_single:
             continue
@@ -855,9 +851,7 @@ def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
         errors_map = student_errors.get(name, {})
         for mn in write_nums:
             col = match_col_map[mn]
-            v = errors_map.get(mn)
-            if v is not None or not is_single:
-                ws.cell(r, col).value = v
+            ws.cell(r, col).value = errors_map.get(mn)
 
         if is_single:
             continue
