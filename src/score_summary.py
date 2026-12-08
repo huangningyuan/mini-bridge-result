@@ -861,12 +861,15 @@ def _find_student_end_row(ws, name_col=1):
 def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
     ws = wb['课堂打牌']
     header_row = 1
+    rank_col = 1
     p1_col = 2
     p2_col = 3
+    avg_col = 4
 
     match_col_map = _ensure_match_columns(ws, all_nums, header_row)
 
     pairs = {}
+    user_excluded = set()
     for r in range(2, ws.max_row + 1):
         p1 = ws.cell(r, p1_col).value
         p2 = ws.cell(r, p2_col).value
@@ -876,6 +879,9 @@ def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
         if key is None:
             continue
         pairs[key] = r
+        avg_val = ws.cell(r, avg_col).value
+        if avg_val is None or avg_val == '':
+            user_excluded.add(key)
 
     pair_vps = {}
     for mn in write_nums:
@@ -895,6 +901,27 @@ def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
         for mn in write_nums:
             col = match_col_map[mn]
             ws.cell(r, col).value = vps_map.get(mn)
+
+        if key in user_excluded:
+            ws.cell(r, avg_col).value = None
+            continue
+
+        count = 0
+        sum_v = 0.0
+        for mn in all_nums:
+            col = match_col_map.get(mn)
+            if col is None:
+                continue
+            v = ws.cell(r, col).value
+            if v is not None:
+                try:
+                    fv = float(v)
+                    count += 1
+                    sum_v += fv
+                except (ValueError, TypeError):
+                    pass
+        avg_val = round(sum_v / count, 2) if count > 0 else None
+        ws.cell(r, avg_col).value = avg_val
 
 
 def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
