@@ -530,6 +530,8 @@ class MatchEditorWindow(tk.Toplevel):
         if not sel_info:
             return
         tree = sel_info['tree']
+        if str(table_num) not in tree.get_children():
+            return
         row_data = self.data['boards'].get(board_num, {}).get('table_rows', {}).get(table_num, {})
         table_info = None
         for t in self.data['tables']:
@@ -573,6 +575,8 @@ class MatchEditorWindow(tk.Toplevel):
     def _refresh_table_tree_row(self, table_num, board_num):
         tree = self._table_trees.get(table_num)
         if not tree:
+            return
+        if str(board_num) not in tree.get_children():
             return
         row_data = self.data['boards'].get(board_num, {}).get('table_rows', {}).get(table_num, {})
         table_info = None
@@ -3307,6 +3311,7 @@ class MatchEditorWindow(tk.Toplevel):
         self.count_labels['boards'].config(text='牌数: %d' % self.boards_count)
 
         self._refresh_standard_tab()
+        self._refresh_table_tabs()
 
         messagebox.showinfo('生成成功', '牌型表已生成（%d 副）\n庄位已填入每副牌的标准结果位' % count)
 
@@ -3353,3 +3358,30 @@ class MatchEditorWindow(tk.Toplevel):
                 tree.set(item, 'input', str(inferred) if inferred else '')
                 self._standard_items[bn] = item
                 self._update_standard_row(bn)
+
+    def _refresh_table_tabs(self):
+        for tn, tree in self._table_trees.items():
+            existing = set(tree.get_children())
+            for bn_str in list(existing):
+                bn = int(bn_str)
+                if bn > self.boards_count:
+                    tree.delete(bn_str)
+            for bn in range(1, self.boards_count + 1):
+                bn_str = str(bn)
+                if bn_str in existing:
+                    continue
+                declarer = declarer_by_board(bn)
+                board_data = self.data['boards'].get(bn, {})
+                row_data = board_data.get('table_rows', {}).get(tn, {})
+                tag = 'odd' if (bn - 1) % 2 == 1 else 'even'
+                tree.insert('', 'end', iid=bn_str, values=(
+                    bn, declarer,
+                    self._num_display(row_data.get('actual_score')),
+                    self._num_display(row_data.get('score_diff')),
+                    self._num_display(row_data.get('imp')),
+                    row_data.get('contract_input', '') or '',
+                    '',
+                    self._correct_display(row_data.get('contract_correct', '')),
+                    row_data.get('lead', '') or '',
+                    {'ok': '✓', 'err': '✗', 'bad_hand': '手外'}.get(row_data.get('lead_ok') or '', ''),
+                ), tags=(tag,))
