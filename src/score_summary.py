@@ -896,6 +896,14 @@ def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
             if ew_key:
                 pair_vps.setdefault(ew_key, {})[mn] = t['ew_vp']
 
+    for key in pair_vps:
+        if key not in pairs:
+            new_r = ws.max_row + 1
+            ws.cell(new_r, p1_col, key[0])
+            ws.cell(new_r, p2_col, key[1])
+            pairs[key] = new_r
+            user_excluded.add(key)
+
     for key, r in pairs.items():
         vps_map = pair_vps.get(key, {})
         for mn in write_nums:
