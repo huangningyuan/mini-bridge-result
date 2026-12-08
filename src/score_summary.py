@@ -5,12 +5,11 @@ from openpyxl import load_workbook, Workbook
 
 from src.formats import apply_summary_format
 from src.match_io import load_match_data
-from src.project import list_matches, get_score_summary_path
+from src.project import list_matches, get_score_summary_path, match_number_from_filename
 
 
 def _parse_match_num(path):
-    m = re.search(r'match(\d+)', Path(path).stem)
-    return int(m.group(1)) if m else None
+    return match_number_from_filename(Path(path).name)
 
 
 def _pair_key(a, b):
