@@ -210,6 +210,9 @@ def create_match_file(project_dir, match_number, total_boards, table_count):
     ws_main = wb.active
     ws_main.title = '成绩'
 
+    cfg = load_project_config(project_dir)
+    track_lead = cfg.get('track_opening_lead', False)
+
     main_headers = ['桌号', '北', '南', '东', '西', '南北IMP', '东西IMP',
                     '南北调整分', '东西调整分', '南北VP', '东西VP', '完成牌数']
     for col_idx, h in enumerate(main_headers, 1):
@@ -218,7 +221,9 @@ def create_match_file(project_dir, match_number, total_boards, table_count):
     for t in range(1, total_boards + 1):
         ws = wb.create_sheet(title=str(t))
         board_headers = ['桌号', '分数', '标准分', '分差', 'IMP',
-                         '', '首引', '定约正确', '首引检查']
+                         '', '首引', '定约正确']
+        if track_lead:
+            board_headers.append('首引检查')
         for col_idx, h in enumerate(board_headers, 1):
             ws.cell(row=1, column=col_idx, value=h)
 

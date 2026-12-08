@@ -1883,6 +1883,7 @@ class MatchEditorWindow(tk.Toplevel):
 
     def _compute_adjustments(self):
         from .pbn_reader import lead_seat
+        track_lead = self.cfg.get('track_opening_lead', False) if self.cfg else False
         lead_errors_per_table = {tn: {'N': 0, 'S': 0, 'E': 0, 'W': 0}
                                   for tn in range(1, self.tables_count + 1)}
         bad_hand_adj = {tn: [0, 0] for tn in range(1, self.tables_count + 1)}
@@ -1896,7 +1897,7 @@ class MatchEditorWindow(tk.Toplevel):
                 if row.get('skip'):
                     continue
                 lok = row.get('lead_ok')
-                if lok == 'err':
+                if track_lead and lok == 'err':
                     ci = row.get('contract_input', '')
                     decl = ci[0] if ci and ci[0] in 'NESW' else ''
                     if decl:
@@ -2038,6 +2039,7 @@ class MatchEditorWindow(tk.Toplevel):
         self._compute_adjustments()
         board_sums = self._compute_board_sums()
         lead_penalty = self.cfg.get('lead_penalty_imp', 1) if self.cfg else 1
+        track_lead = self.cfg.get('track_opening_lead', False) if self.cfg else False
 
         for item in self._grade_tree.get_children():
             self._grade_tree.delete(item)
@@ -2056,9 +2058,12 @@ class MatchEditorWindow(tk.Toplevel):
                     completed += 1
             ew_imp_sum = -ns_imp_sum
 
-            le = self._grade_lead_errors.get(tn, {'N': 0, 'S': 0, 'E': 0, 'W': 0})
-            ns_lead = (le.get('N', 0) + le.get('S', 0)) * lead_penalty
-            ew_lead = (le.get('E', 0) + le.get('W', 0)) * lead_penalty
+            if track_lead:
+                le = self._grade_lead_errors.get(tn, {'N': 0, 'S': 0, 'E': 0, 'W': 0})
+                ns_lead = (le.get('N', 0) + le.get('S', 0)) * lead_penalty
+                ew_lead = (le.get('E', 0) + le.get('W', 0)) * lead_penalty
+            else:
+                ns_lead = ew_lead = 0
 
             bh = self._grade_bad_hand_adj.get(tn, [0, 0])
             cb = self._grade_contract_bonus_adj.get(tn, [0, 0])
@@ -2926,7 +2931,7 @@ class MatchEditorWindow(tk.Toplevel):
                 if row.get('skip'):
                     continue
                 lok = row.get('lead_ok')
-                if lok == 'err':
+                if track_lead and lok == 'err':
                     ci = row.get('contract_input', '')
                     decl = ci[0] if ci and ci[0] in 'NESW' else ''
                     if decl:
@@ -2958,6 +2963,8 @@ class MatchEditorWindow(tk.Toplevel):
 
         lok_write_map = {'ok': '正确', 'err': '错误', 'bad_hand': '手外'}
 
+        board_max_col = 9 if track_lead else 8
+
         for bn in range(1, self.boards_count + 1):
             ws = wb.create_sheet(title=str(bn))
             ws.cell(1, 1, '桌号')
@@ -2968,7 +2975,8 @@ class MatchEditorWindow(tk.Toplevel):
             ws.cell(1, 6, '定约')
             ws.cell(1, 7, '首引')
             ws.cell(1, 8, '定约正确')
-            ws.cell(1, 9, '首引检查')
+            if track_lead:
+                ws.cell(1, 9, '首引检查')
             board_info = boards_data.get(bn, {})
             std_score = board_info.get('std_score')
             std_contract_header = (
@@ -2998,7 +3006,7 @@ class MatchEditorWindow(tk.Toplevel):
                 lok_val = tr.get('lead_ok')
                 lead_val = row_data['lead']
 
-                if lok_val == 'err' and lead_val:
+                if track_lead and lok_val == 'err' and lead_val:
                     ci_save = row_data.get('contract_input', '')
                     if ci_save and ci_save[0] in 'NESW':
                         decl = ci_save[0]
@@ -3009,20 +3017,21 @@ class MatchEditorWindow(tk.Toplevel):
                             lead_val = lead_val + ' ' + lead_name
                 ws.cell(tn + 1, 7, lead_val)
 
-                if lok_val in ('err', 'bad_hand') and lead_val:
-                    ws.cell(tn + 1, 7).font = Font(size=BOARD_FONT_SIZE, color='FFFF0000')
+                if lok_val == 'bad_hand' or (track_lead and lok_val == 'err'):
+                    if lead_val:
+                        ws.cell(tn + 1, 7).font = Font(size=BOARD_FONT_SIZE, color='FFFF0000')
 
                 cc = row_data.get('contract_correct')
                 if cc is not None:
                     ws.cell(tn + 1, 8, 1 if cc in ('正确', True, 1) else 0)
 
-                if lok_val:
+                if track_lead and lok_val:
                     ws.cell(tn + 1, 9, lok_write_map.get(lok_val, ''))
 
             for letter, width in BOARD_COL_WIDTHS.items():
                 ws.column_dimensions[letter].width = width
             center = Alignment(horizontal='center', vertical='center')
-            for row in ws.iter_rows(min_row=1, max_row=ws.max_row, max_col=9):
+            for row in ws.iter_rows(min_row=1, max_row=ws.max_row, max_col=board_max_col):
                 for cell in row:
                     cell.alignment = center
                     if cell.font.size != BOARD_FONT_SIZE:
@@ -3054,9 +3063,12 @@ class MatchEditorWindow(tk.Toplevel):
                     completed += 1
             ew_imp_sum = -ns_imp_sum
 
-            lead_err = lead_errors_per_table.get(tn, {'N': 0, 'S': 0, 'E': 0, 'W': 0})
-            ns_lead_total = (lead_err.get('N', 0) + lead_err.get('S', 0)) * lead_penalty
-            ew_lead_total = (lead_err.get('E', 0) + lead_err.get('W', 0)) * lead_penalty
+            if track_lead:
+                lead_err = lead_errors_per_table.get(tn, {'N': 0, 'S': 0, 'E': 0, 'W': 0})
+                ns_lead_total = (lead_err.get('N', 0) + lead_err.get('S', 0)) * lead_penalty
+                ew_lead_total = (lead_err.get('E', 0) + lead_err.get('W', 0)) * lead_penalty
+            else:
+                ns_lead_total = ew_lead_total = 0
 
             bh = bad_hand_adj.get(tn, [0, 0])
             cb = contract_bonus_adj.get(tn, [0, 0])
@@ -3117,7 +3129,8 @@ class MatchEditorWindow(tk.Toplevel):
         grade_ws.cell(header_offset, 3, '做庄数')
         grade_ws.cell(header_offset, 4, '定约正确数')
         grade_ws.cell(header_offset, 5, '定约正确率')
-        grade_ws.cell(header_offset, 6, '首引错误数')
+        if track_lead:
+            grade_ws.cell(header_offset, 6, '首引错误数')
 
         positions = ['N', 'S', 'E', 'W']
         for p_idx, pos in enumerate(positions):
@@ -3153,7 +3166,8 @@ class MatchEditorWindow(tk.Toplevel):
                             cc = row.get('contract_correct')
                             if cc in ('正确', 1):
                                 contract_ok_count += 1
-                    lead_err = lead_errors_per_table.get(tn, {}).get(pos, 0) or 0
+                    if track_lead:
+                        lead_err = lead_errors_per_table.get(tn, {}).get(pos, 0) or 0
 
                 elif has_rot_save:
                     from .rotation import simulate_rotation
@@ -3166,7 +3180,7 @@ class MatchEditorWindow(tk.Toplevel):
                         rot_save = []
                     declarer_count = 0
                     contract_ok_count = 0
-                    lead_err = 0
+                    lead_err = 0 if track_lead else ''
                     for entry in rot_save:
                         bn = entry['board']
                         if bn < 1 or bn > self.boards_count:
@@ -3181,7 +3195,7 @@ class MatchEditorWindow(tk.Toplevel):
                             declarer_count += 1
                             if row.get('contract_correct') in ('正确', 1):
                                 contract_ok_count += 1
-                        if lok == 'err':
+                        if track_lead and lok == 'err':
                             lp = lead_seat(decl_seat) if decl_seat else ''
                             if lp and entry.get(lp) == name:
                                 lead_err += 1
@@ -3205,7 +3219,8 @@ class MatchEditorWindow(tk.Toplevel):
                     grade_ws.cell(r, 5, correct_rate)
                 elif isinstance(declarer_count, int) and declarer_count == 0:
                     grade_ws.cell(r, 5, '')
-                grade_ws.cell(r, 6, lead_err if lead_err != '' else None)
+                if track_lead:
+                    grade_ws.cell(r, 6, lead_err if lead_err != '' else None)
 
         bonus_row = grade_ws.max_row + 2
         grade_ws.cell(bonus_row, 1, '定约正确加分: %d' % bonus)
@@ -3292,11 +3307,14 @@ class MatchEditorWindow(tk.Toplevel):
                 for sn in _wb.sheetnames:
                     if sn.isdigit():
                         existing.add(int(sn))
+                pbn_track_lead = self.cfg.get('track_opening_lead', False) if self.cfg else False
+                pbn_headers = ['桌号', '分数', '标准分', '分差', 'IMP', '', '首引', '定约正确']
+                if pbn_track_lead:
+                    pbn_headers.append('首引检查')
                 for b in range(1, total_boards + 1):
                     if b not in existing:
                         ws = _wb.create_sheet(title=str(b))
-                        for c, h in enumerate(['桌号', '分数', '标准分', '分差', 'IMP',
-                                               '', '首引', '定约正确', '首引检查'], 1):
+                        for c, h in enumerate(pbn_headers, 1):
                             ws.cell(row=1, column=c, value=h)
                 _wb.save(match_path)
 

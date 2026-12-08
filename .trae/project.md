@@ -1165,7 +1165,7 @@ ew_vp = calc_vp(ew_final_imp, settle_boards)   # 负值自动交换胜负方
 | 字段 | 说明 |
 |------|------|
 | auto_declarer_by_board | 是否根据牌号自动推导庄家方位 |
-| track_opening_lead | 是否考察首攻（默认 true）。**true 时**：成绩 sheet 个人统计区写入首引列、允许自动判罚首引、同步时创建"首引" sheet；**false 时**：跳过以上所有 |
+| track_opening_lead | 是否考察首攻（默认 true）。**true 时**：成绩 sheet 个人统计区写入首引错误列、首引错误扣分生效、board sheet 写 col I 首引检查；**false 时**：跳过以上（不写 col I、不扣 err 分、不写首引错误数），**但手外（bad_hand）自动检测和罚单始终生效** |
 | lead_penalty_imp | 每个首攻错误扣多少 IMP（默认 1），桌级汇总时：NS 组扣 (N错+S错)×lead_penalty_imp，EW 组扣 (E错+W错)×lead_penalty_imp。**设为 0 时**视为不考察首引，同步到汇总表时不创建"首引" sheet |
 | last_match_number | 上次新建的 match 编号，用于自动编号 |
 | score_summary_filename | 比赛成绩汇总 Excel 文件名，放在 `成绩/` 子目录下。**自动推断**：打开旧项目时，扫描成绩目录里所有非 match 的 .xlsx，找到 sheet 同时含"课堂打牌"+"定约选择"的文件，自动写入此字段并回写 project.json。找不到时回退到默认值「项目文件夹名+比赛成绩.xlsx」。旧 project.json 缺失此字段或指向的文件不存在时也会触发重新推断 |
