@@ -861,26 +861,12 @@ def _find_student_end_row(ws, name_col=1):
 def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
     ws = wb['课堂打牌']
     header_row = 1
-    rank_col = 1
     p1_col = 2
     p2_col = 3
-    avg_col = 4
-    partner_count_header = '搭档次数'
 
     match_col_map = _ensure_match_columns(ws, all_nums, header_row)
 
-    partner_count_col = None
-    for c in range(1, ws.max_column + 1):
-        if ws.cell(header_row, c).value == partner_count_header:
-            partner_count_col = c
-            break
-    if partner_count_col is None:
-        partner_count_col = ws.max_column + 1
-        ws.cell(header_row, partner_count_col, partner_count_header)
-
     pairs = {}
-    user_excluded = set()
-
     for r in range(2, ws.max_row + 1):
         p1 = ws.cell(r, p1_col).value
         p2 = ws.cell(r, p2_col).value
@@ -890,23 +876,6 @@ def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
         if key is None:
             continue
         pairs[key] = r
-        avg_val = ws.cell(r, avg_col).value
-        if avg_val is None or avg_val == '':
-            user_excluded.add(key)
-
-    for mn in write_nums:
-        data = all_data[mn]
-        for t in data['tables']:
-            if t.get('settle_boards', 0) <= 0:
-                continue
-            ns_key = _pair_key(t.get('north'), t.get('south'))
-            ew_key = _pair_key(t.get('east'), t.get('west'))
-            for key in (ns_key, ew_key):
-                if key and key not in pairs:
-                    new_r = ws.max_row + 1
-                    ws.cell(new_r, p1_col, key[0])
-                    ws.cell(new_r, p2_col, key[1])
-                    pairs[key] = new_r
 
     pair_vps = {}
     for mn in write_nums:
@@ -926,48 +895,6 @@ def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
         for mn in write_nums:
             col = match_col_map[mn]
             ws.cell(r, col).value = vps_map.get(mn)
-
-        if is_single:
-            continue
-
-        count = 0
-        sum_v = 0.0
-        for mn in all_nums:
-            col = match_col_map.get(mn)
-            if col is None:
-                continue
-            v = ws.cell(r, col).value
-            if v is not None:
-                try:
-                    fv = float(v)
-                    count += 1
-                    sum_v += fv
-                except (ValueError, TypeError):
-                    pass
-        ws.cell(r, partner_count_col, count)
-
-        if key in user_excluded:
-            ws.cell(r, avg_col).value = None
-            ws.cell(r, rank_col).value = None
-            continue
-
-        avg_val = round(sum_v / count, 2) if count > 0 else None
-        ws.cell(r, avg_col).value = avg_val
-
-    if is_single:
-        return
-
-    pair_max_row = max(pairs.values()) if pairs else header_row
-    _sort_data_rows(ws, header_row, pair_max_row, avg_col, reverse=True)
-
-    rank = 1
-    for r in range(header_row + 1, pair_max_row + 1):
-        avg_val = ws.cell(r, avg_col).value
-        if avg_val is not None:
-            ws.cell(r, rank_col, rank)
-            rank += 1
-        else:
-            ws.cell(r, rank_col).value = None
 
 
 def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
