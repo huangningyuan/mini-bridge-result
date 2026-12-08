@@ -125,7 +125,9 @@ def load_match_data(project_dir, match_number):
                         orig_ew_vp = 10.0
 
                     settle_boards_raw = _cell_val(r, col_grade_settle)
-                    if settle_boards_raw is not None and isinstance(settle_boards_raw, (int, float)):
+                    if settle_boards_raw is None:
+                        settle_boards = 0
+                    elif isinstance(settle_boards_raw, (int, float)):
                         settle_boards = int(settle_boards_raw)
                     else:
                         settle_boards = guess_settle_boards(
