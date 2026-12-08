@@ -931,6 +931,18 @@ def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
         avg_val = round(sum_v / count, 2) if count > 0 else None
         ws.cell(r, avg_col).value = avg_val
 
+    pair_max_row = max(pairs.values()) if pairs else header_row
+    _sort_data_rows(ws, header_row, pair_max_row, avg_col, reverse=True)
+
+    rank = 1
+    for r in range(header_row + 1, pair_max_row + 1):
+        avg_val = ws.cell(r, avg_col).value
+        if avg_val is not None:
+            ws.cell(r, rank_col, rank)
+            rank += 1
+        else:
+            ws.cell(r, rank_col).value = None
+
 
 def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
     ws = wb['定约选择']
