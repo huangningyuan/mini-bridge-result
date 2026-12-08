@@ -68,8 +68,8 @@ exe 目录/
 用户指定目录/                     # 项目根目录（初始化时创建）
 ├── 成绩/
 │   ├── {项目名}比赛成绩.xlsx    # 比赛成绩汇总（外部导入解析，默认文件夹名+比赛成绩.xlsx，文件名可在 project.json 中修改）
-│   ├── match1.xlsx              # 每节课自动生成，自动编号
-│   ├── match2.xlsx
+│   ├── match1.xlsx / 1.xlsx    # 每节课自动生成，自动编号；前缀由 project.json 的 match_file_prefix 决定，默认 "match"，可为空字符串
+│   ├── match2.xlsx / 2.xlsx
 │   └── ...
 ├── 牌型表/
 │   ├── 1.pbn                     # PBN 牌型文件（源数据，程序直接读取）
@@ -115,9 +115,13 @@ exe 目录/
 
 ### 5.1 文件命名
 
-- 自动编号：match1.xlsx, match2.xlsx, ...
-- 打开旧项目时扫描已有编号，自动取最大编号 + 1
+- 文件名格式：`{prefix}{number}.xlsx`，其中 `prefix` 是可配置的前缀
+- 前缀存储在 `project.json` 的 `match_file_prefix` 字段：
+  - **新项目空目录**：默认 `"match"` → `match1.xlsx`, `match2.xlsx`, ...
+  - **打开已有项目**：程序扫描成绩目录中已有的文件，自动推断出现次数最多的前缀并写入 project.json；无前缀的项目（如 `1.xlsx`、`2.xlsx`）会自动设为空字符串 `""`
+- 扫描所有数字编号的 `.xlsx` 文件（前缀不限），取最大编号 + 1 作为下一个新建 match 的编号
 - 新建比赛时也允许手动改编号
+- `_match_file_re()` 正则 `^(.*?)(\d+)\.xlsx$` 能同时兼容有前缀和无前缀的文件
 
 ### 5.2 文件结构
 

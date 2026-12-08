@@ -21,6 +21,16 @@ def _default_score_summary_filename(project_dir):
     return '%s比赛成绩.xlsx' % folder_name
 
 
+def _infer_prefix_from_existing(scores_dir):
+    """扫描成绩目录，推断实际 match 文件的前缀。取出现次数最多的前缀。"""
+    entries = _scan_match_files(scores_dir)
+    if not entries:
+        return 'match'
+    from collections import Counter
+    counts = Counter(p for p, n, f in entries)
+    return counts.most_common(1)[0][0]
+
+
 def init_project(project_dir):
     """Initialize a new project directory structure."""
     _ensure_dir(project_dir)
@@ -29,12 +39,15 @@ def init_project(project_dir):
     
     config_path = os.path.join(project_dir, PROJECT_CONFIG_FILENAME)
     if not os.path.exists(config_path):
+        scores_dir = os.path.join(project_dir, '成绩')
+        prefix = _infer_prefix_from_existing(scores_dir)
         config = {
             'auto_declarer_by_board': True,
             'track_opening_lead': False,
             'lead_penalty_imp': 1,
             'last_match_number': 0,
             'score_summary_filename': _default_score_summary_filename(project_dir),
+            'match_file_prefix': prefix,
             'hw_total_boards': 8,
             'nt_option_3': '02',
             'nt_option_5': '5a',
@@ -52,7 +65,12 @@ def load_project_config(project_dir):
     if not os.path.exists(path):
         return init_project(project_dir)
     with open(path, 'r', encoding='utf-8') as f:
-        return json.load(f)
+        cfg = json.load(f)
+    if 'match_file_prefix' not in cfg:
+        scores_dir = os.path.join(project_dir, '成绩')
+        cfg['match_file_prefix'] = _infer_prefix_from_existing(scores_dir)
+        save_project_config(project_dir, cfg)
+    return cfg
 
 
 def save_project_config(project_dir, config):
@@ -79,12 +97,14 @@ def _scan_match_files(scores_dir):
 
 
 def get_match_path(project_dir, match_number):
+    cfg = load_project_config(project_dir)
+    prefix = cfg.get('match_file_prefix', 'match')
     scores_dir = os.path.join(project_dir, '成绩')
-    default_name = 'match%d.xlsx' % match_number
+    default_name = '%s%d.xlsx' % (prefix, match_number)
     default_path = os.path.join(scores_dir, default_name)
     if os.path.exists(default_path):
         return default_path
-    for prefix, num, fname in _scan_match_files(scores_dir):
+    for pfx, num, fname in _scan_match_files(scores_dir):
         if num == match_number:
             return os.path.join(scores_dir, fname)
     return default_path
@@ -109,7 +129,7 @@ def list_matches(project_dir):
     scores_dir = os.path.join(project_dir, '成绩')
     entries = _scan_match_files(scores_dir)
     entries.sort(key=lambda x: x[1])
-    return [os.path.join(scores_dir, fname) for prefix, num, fname in entries if prefix]
+    return [os.path.join(scores_dir, fname) for pfx, num, fname in entries]
 
 
 def match_number_from_filename(filename):
