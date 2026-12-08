@@ -3067,7 +3067,12 @@ class MatchEditorWindow(tk.Toplevel):
             if settle_boards <= 0 or is_three:
                 ns_final_val = ew_final_val = None
                 ns_vp_val = ew_vp_val = None
+                ns_adj_val = ew_adj_val = None
+                settle_val = None
             else:
+                ns_adj_val = total_ns_adj
+                ew_adj_val = total_ew_adj
+                settle_val = settle_boards
                 try:
                     ns_vp_val, _ = calc_vp(ns_final, settle_boards)
                     ew_vp_val, _ = calc_vp(ew_final, settle_boards)
@@ -3084,12 +3089,12 @@ class MatchEditorWindow(tk.Toplevel):
             grade_ws.cell(r, 5, table_info.get('west', ''))
             grade_ws.cell(r, 6, ns_final_val)
             grade_ws.cell(r, 7, ew_final_val)
-            grade_ws.cell(r, 8, total_ns_adj)
-            grade_ws.cell(r, 9, total_ew_adj)
+            grade_ws.cell(r, 8, ns_adj_val)
+            grade_ws.cell(r, 9, ew_adj_val)
             grade_ws.cell(r, 10, round(ns_vp_val, 2) if ns_vp_val is not None else None)
             grade_ws.cell(r, 11, round(ew_vp_val, 2) if ew_vp_val is not None else None)
             grade_ws.cell(r, 12, completed)
-            grade_ws.cell(r, 13, settle_boards)
+            grade_ws.cell(r, 13, settle_val)
             grade_ws.cell(r, 14, table_info.get('start_board', '') or '')
 
         penalty_row = self.tables_count + 3

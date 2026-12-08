@@ -98,14 +98,6 @@ def load_match_data(project_dir, match_number):
                     orig_ew_imp = int(_cell_val(r, col_grade_ew_imp, 0) or 0)
                 except (ValueError, TypeError):
                     orig_ew_imp = 0
-                try:
-                    orig_ns_vp = float(_cell_val(r, col_grade_ns_vp, 0) or 0)
-                except (ValueError, TypeError):
-                    orig_ns_vp = 10.0
-                try:
-                    orig_ew_vp = float(_cell_val(r, col_grade_ew_vp, 0) or 0)
-                except (ValueError, TypeError):
-                    orig_ew_vp = 10.0
 
                 done_boards_raw = _cell_val(r, col_grade_done)
                 try:
@@ -113,14 +105,33 @@ def load_match_data(project_dir, match_number):
                 except (ValueError, TypeError):
                     done_boards = None
 
-                settle_boards_raw = _cell_val(r, col_grade_settle)
-                if settle_boards_raw is not None and isinstance(settle_boards_raw, (int, float)):
-                    settle_boards = int(settle_boards_raw)
+                start_board_val = _cell_val(r, col_grade_start_board, '')
+
+                name_count = sum(1 for n in [north, south, east, west] if _valid_name(n))
+                is_three = name_count == 3
+
+                if is_three:
+                    orig_ns_vp = None
+                    orig_ew_vp = None
+                    settle_boards = 0
                 else:
-                    settle_boards = guess_settle_boards(
-                        orig_ns_imp, orig_ew_imp, orig_ns_vp, orig_ew_vp,
-                        done_boards=done_boards,
-                    )
+                    try:
+                        orig_ns_vp = float(_cell_val(r, col_grade_ns_vp, 0) or 0)
+                    except (ValueError, TypeError):
+                        orig_ns_vp = 10.0
+                    try:
+                        orig_ew_vp = float(_cell_val(r, col_grade_ew_vp, 0) or 0)
+                    except (ValueError, TypeError):
+                        orig_ew_vp = 10.0
+
+                    settle_boards_raw = _cell_val(r, col_grade_settle)
+                    if settle_boards_raw is not None and isinstance(settle_boards_raw, (int, float)):
+                        settle_boards = int(settle_boards_raw)
+                    else:
+                        settle_boards = guess_settle_boards(
+                            orig_ns_imp, orig_ew_imp, orig_ns_vp, orig_ew_vp,
+                            done_boards=done_boards,
+                        )
 
                 try:
                     raw_ns_adj = int(_cell_val(r, col_grade_ns_adj, 0) or 0)
@@ -131,11 +142,6 @@ def load_match_data(project_dir, match_number):
                 except (ValueError, TypeError):
                     raw_ew_adj = 0
                 data['_raw_adj_for_bonus'][a_val] = (raw_ns_adj, raw_ew_adj)
-
-                start_board_val = _cell_val(r, col_grade_start_board, '')
-
-                name_count = sum(1 for n in [north, south, east, west] if _valid_name(n))
-                is_three = name_count == 3
 
                 table = {
                     'table_num': a_val,
