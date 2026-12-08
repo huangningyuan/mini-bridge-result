@@ -170,9 +170,18 @@ def get_next_match_number(project_dir):
 
 def list_matches(project_dir):
     scores_dir = os.path.join(project_dir, '成绩')
+    cfg = load_project_config(project_dir)
+    prefix = cfg.get('match_file_prefix', 'match')
     entries = _scan_match_files(scores_dir)
-    entries.sort(key=lambda x: x[1])
-    return [os.path.join(scores_dir, fname) for pfx, num, fname in entries]
+    by_num = {}
+    for pfx, num, fname in entries:
+        if num not in by_num:
+            by_num[num] = (pfx, num, fname)
+        elif pfx == prefix:
+            by_num[num] = (pfx, num, fname)
+    deduped = list(by_num.values())
+    deduped.sort(key=lambda x: x[1])
+    return [os.path.join(scores_dir, fname) for pfx, num, fname in deduped]
 
 
 def match_number_from_filename(filename):
