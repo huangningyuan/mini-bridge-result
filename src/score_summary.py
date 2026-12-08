@@ -20,12 +20,14 @@ def _pair_key(a, b):
     return tuple(sorted([a, b]))
 
 
-def _collect_all_match_data(project_dir):
+def _collect_all_match_data(project_dir, only_nums=None):
     match_paths = list_matches(project_dir)
     match_nums = sorted(
         n for p in match_paths
         if (n := _parse_match_num(p)) is not None and n != 1
     )
+    if only_nums is not None:
+        match_nums = [n for n in match_nums if n in set(only_nums)]
     collected = {}
     for mn in match_nums:
         data = load_match_data(project_dir, mn)
@@ -53,7 +55,7 @@ def _sort_data_rows(ws, header_row, data_end_row, sort_col, reverse=True):
             ws.cell(r, c).value = v
 
 
-def sync_score_summary(project_dir):
+def sync_score_summary(project_dir, match_num=None):
     from src.project import load_project_config
 
     cfg = load_project_config(project_dir)
@@ -75,34 +77,44 @@ def sync_score_summary(project_dir):
         _init_homework_sheets(wb)
         wb.save(str(summary_path))
 
-    all_data = _collect_all_match_data(project_dir)
-    match_nums = sorted(all_data.keys())
+    if match_num is not None:
+        all_data = _collect_all_match_data(project_dir)
+        if match_num not in all_data:
+            return 0
+        all_nums = sorted(all_data.keys())
+        write_nums = [match_num]
+        is_single = True
+    else:
+        all_data = _collect_all_match_data(project_dir)
+        all_nums = sorted(all_data.keys())
+        write_nums = all_nums
+        is_single = False
 
     wb = load_workbook(str(summary_path))
 
     if need_lead_sheet and '首引' not in wb.sheetnames:
         wb.create_sheet('首引')
 
-    _sync_table_play(wb, all_data, match_nums)
-    _sync_contract_rate(wb, all_data, match_nums)
+    _sync_table_play(wb, all_data, all_nums, write_nums, is_single)
+    _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single)
     if need_lead_sheet and '首引' in wb.sheetnames:
-        _sync_lead_errors(wb, all_data, match_nums)
+        _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single)
 
-    for name in ['课堂打牌', '定约选择']:
-        ws = wb[name]
-        _prune_extra_match_cols(ws, match_nums)
-        apply_summary_format(ws, name)
-
-    if need_lead_sheet and '首引' in wb.sheetnames:
-        ws = wb['首引']
-        _prune_extra_match_cols(ws, match_nums)
-        apply_summary_format(ws, '首引')
+    if not is_single:
+        for name in ['课堂打牌', '定约选择']:
+            ws = wb[name]
+            _prune_extra_match_cols(ws, all_nums)
+            apply_summary_format(ws, name)
+        if need_lead_sheet and '首引' in wb.sheetnames:
+            ws = wb['首引']
+            _prune_extra_match_cols(ws, all_nums)
+            apply_summary_format(ws, '首引')
 
     _recompute_homework_totals(wb, project_dir)
 
     wb.save(str(summary_path))
     wb.close()
-    return len(match_nums)
+    return len(write_nums)
 
 
 def _ensure_match_columns(ws, match_nums, header_row=1):
@@ -616,7 +628,7 @@ def _find_student_end_row(ws, name_col=1):
     return last
 
 
-def _sync_table_play(wb, all_data, match_nums):
+def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
     ws = wb['课堂打牌']
     header_row = 1
     rank_col = 1
@@ -625,7 +637,7 @@ def _sync_table_play(wb, all_data, match_nums):
     avg_col = 4
     partner_count_header = '搭档次数'
 
-    match_col_map = _ensure_match_columns(ws, match_nums, header_row)
+    match_col_map = _ensure_match_columns(ws, all_nums, header_row)
 
     partner_count_col = None
     for c in range(1, ws.max_column + 1):
@@ -652,7 +664,7 @@ def _sync_table_play(wb, all_data, match_nums):
         if avg_val is None or avg_val == '':
             user_excluded.add(key)
 
-    for mn in match_nums:
+    for mn in write_nums:
         data = all_data[mn]
         for t in data['tables']:
             ns_key = _pair_key(t.get('north'), t.get('south'))
@@ -665,7 +677,7 @@ def _sync_table_play(wb, all_data, match_nums):
                     pairs[key] = new_r
 
     pair_vps = {}
-    for mn in match_nums:
+    for mn in write_nums:
         data = all_data[mn]
         for t in data['tables']:
             ns_key = _pair_key(t.get('north'), t.get('south'))
@@ -677,11 +689,27 @@ def _sync_table_play(wb, all_data, match_nums):
 
     for key, r in pairs.items():
         vps_map = pair_vps.get(key, {})
-        for mn in match_nums:
+        for mn in write_nums:
             col = match_col_map[mn]
             ws.cell(r, col).value = vps_map.get(mn)
 
-        count = len(vps_map)
+        if is_single:
+            continue
+
+        count = 0
+        sum_v = 0.0
+        for mn in all_nums:
+            col = match_col_map.get(mn)
+            if col is None:
+                continue
+            v = ws.cell(r, col).value
+            if v is not None:
+                try:
+                    fv = float(v)
+                    count += 1
+                    sum_v += fv
+                except (ValueError, TypeError):
+                    pass
         ws.cell(r, partner_count_col, count)
 
         if key in user_excluded:
@@ -689,13 +717,11 @@ def _sync_table_play(wb, all_data, match_nums):
             ws.cell(r, rank_col).value = None
             continue
 
-        avg_val = round(sum(vps_map.values()) / count, 2) if count > 0 else None
+        avg_val = round(sum_v / count, 2) if count > 0 else None
         ws.cell(r, avg_col).value = avg_val
 
-        if key in user_excluded:
-            ws.cell(r, avg_col).value = None
-            ws.cell(r, rank_col).value = None
-            continue
+    if is_single:
+        return
 
     pair_max_row = max(pairs.values()) if pairs else header_row
     _sort_data_rows(ws, header_row, pair_max_row, avg_col, reverse=True)
@@ -710,13 +736,13 @@ def _sync_table_play(wb, all_data, match_nums):
             ws.cell(r, rank_col).value = None
 
 
-def _sync_contract_rate(wb, all_data, match_nums):
+def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
     ws = wb['定约选择']
     name_col = 1
     avg_col = 2
     header_row = 1
 
-    match_col_map = _ensure_match_columns(ws, match_nums, header_row)
+    match_col_map = _ensure_match_columns(ws, all_nums, header_row)
 
     students = {}
     for r in range(2, ws.max_row + 1):
@@ -724,7 +750,7 @@ def _sync_contract_rate(wb, all_data, match_nums):
         if name and str(name).strip():
             students[str(name).strip()] = r
 
-    for mn in match_nums:
+    for mn in write_nums:
         data = all_data[mn]
         for p in data['personal_stats']:
             name = str(p.get('name', '')).strip()
@@ -734,7 +760,7 @@ def _sync_contract_rate(wb, all_data, match_nums):
                 students[name] = new_r
 
     student_rates = {}
-    for mn in match_nums:
+    for mn in write_nums:
         data = all_data[mn]
         for p in data['personal_stats']:
             name = str(p.get('name', '')).strip()
@@ -744,20 +770,38 @@ def _sync_contract_rate(wb, all_data, match_nums):
 
     for name, r in students.items():
         rates_map = student_rates.get(name, {})
-        for mn in match_nums:
+        for mn in write_nums:
             col = match_col_map[mn]
             ws.cell(r, col).value = rates_map.get(mn)
 
-        vals = list(rates_map.values())
+        if is_single:
+            continue
+
+        vals = []
+        for mn in all_nums:
+            col = match_col_map.get(mn)
+            if col is None:
+                continue
+            v = ws.cell(r, col).value
+            if v is not None:
+                try:
+                    vals.append(float(v))
+                except (ValueError, TypeError):
+                    pass
         avg_val = round(sum(vals) / len(vals), 2) if vals else None
         ws.cell(r, avg_col).value = avg_val
+
+    if is_single:
+        return
 
     student_max_row = _find_student_end_row(ws, name_col)
     _sort_data_rows(ws, header_row, student_max_row, avg_col, reverse=True)
 
     total_r = student_max_row + 1
-    for mn in match_nums:
-        col = match_col_map[mn]
+    for mn in all_nums:
+        col = match_col_map.get(mn)
+        if col is None:
+            continue
         col_vals = []
         for r in students.values():
             v = ws.cell(r, col).value
@@ -771,13 +815,13 @@ def _sync_contract_rate(wb, all_data, match_nums):
     ws.cell(total_r, name_col, '平均')
 
 
-def _sync_lead_errors(wb, all_data, match_nums):
+def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
     ws = wb['首引']
     name_col = 1
     total_col = 2
     header_row = 1
 
-    match_col_map = _ensure_match_columns(ws, match_nums, header_row)
+    match_col_map = _ensure_match_columns(ws, all_nums, header_row)
 
     students = {}
     for r in range(2, ws.max_row + 1):
@@ -785,7 +829,7 @@ def _sync_lead_errors(wb, all_data, match_nums):
         if name and str(name).strip():
             students[str(name).strip()] = r
 
-    for mn in match_nums:
+    for mn in write_nums:
         data = all_data[mn]
         for p in data['personal_stats']:
             name = str(p.get('name', '')).strip()
@@ -795,7 +839,7 @@ def _sync_lead_errors(wb, all_data, match_nums):
                 students[name] = new_r
 
     student_errors = {}
-    for mn in match_nums:
+    for mn in write_nums:
         data = all_data[mn]
         for p in data['personal_stats']:
             name = str(p.get('name', '')).strip()
@@ -805,19 +849,39 @@ def _sync_lead_errors(wb, all_data, match_nums):
 
     for name, r in students.items():
         errors_map = student_errors.get(name, {})
-        for mn in match_nums:
+        for mn in write_nums:
             col = match_col_map[mn]
             ws.cell(r, col).value = errors_map.get(mn)
 
-        total_val = sum(errors_map.values()) if errors_map else None
-        ws.cell(r, total_col).value = total_val
+        if is_single:
+            continue
+
+        total_val = 0
+        has_any = False
+        for mn in all_nums:
+            col = match_col_map.get(mn)
+            if col is None:
+                continue
+            v = ws.cell(r, col).value
+            if v is not None and v != '':
+                try:
+                    total_val += int(v)
+                    has_any = True
+                except (ValueError, TypeError):
+                    pass
+        ws.cell(r, total_col).value = total_val if has_any else None
+
+    if is_single:
+        return
 
     student_max_row = _find_student_end_row(ws, name_col)
     _sort_data_rows(ws, header_row, student_max_row, total_col, reverse=True)
 
     total_r = student_max_row + 1
-    for mn in match_nums:
-        col = match_col_map[mn]
+    for mn in all_nums:
+        col = match_col_map.get(mn)
+        if col is None:
+            continue
         s = 0
         has = False
         for r in range(header_row + 1, student_max_row + 1):
