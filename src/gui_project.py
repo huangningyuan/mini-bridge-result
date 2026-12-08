@@ -233,6 +233,10 @@ class ProjectWindow(tk.Toplevel):
             if not p1 or not p2:
                 continue
             avg = ws.cell(r, 4).value
+            try:
+                avg = float(avg) if avg is not None else None
+            except (ValueError, TypeError):
+                avg = None
             rank = ws.cell(r, 1).value
             vals = {}
             for mn, col in match_cols_info:
@@ -451,7 +455,11 @@ class ProjectWindow(tk.Toplevel):
                 continue
             avg_val = ws.cell(r, 2).value
             try:
-                sort_key = float(avg_val) if avg_val is not None else float('-inf')
+                avg_val = float(avg_val) if avg_val is not None else None
+            except (ValueError, TypeError):
+                avg_val = None
+            try:
+                sort_key = avg_val if avg_val is not None else float('-inf')
             except (ValueError, TypeError):
                 sort_key = float('-inf')
             row_data = {'sort_key': sort_key, 'name': name, 'avg': avg_val}
