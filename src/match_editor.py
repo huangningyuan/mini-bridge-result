@@ -36,6 +36,7 @@ class MatchEditorWindow(tk.Toplevel):
         super().__init__(parent)
         self.title('比赛 %d - 成绩录入' % match_number)
         self.geometry('1100x750')
+        self.transient(parent)
         self.project_dir = project_dir
         self.match_number = match_number
         self.cfg = load_project_config(project_dir)
@@ -3222,7 +3223,11 @@ class MatchEditorWindow(tk.Toplevel):
             messagebox.showerror('保存失败', str(e))
             return
 
+        self.lift()
+        self.focus_set()
         messagebox.showinfo('保存成功', '已保存到:\n%s' % match_path)
+        self.lift()
+        self.focus_set()
 
     def _save_and_sync(self):
         self._save()
@@ -3235,9 +3240,17 @@ class MatchEditorWindow(tk.Toplevel):
                     parent._refresh_all_tabs()
                 except Exception:
                     pass
+            self.lift()
+            self.focus_set()
             messagebox.showinfo('保存并同步', 'match%d 已保存\n汇总表已同步' % self.match_number)
+            self.lift()
+            self.focus_set()
         except Exception as e:
+            self.lift()
+            self.focus_set()
             messagebox.showerror('同步失败', '保存成功但同步汇总表时出错:\n%s' % e)
+            self.lift()
+            self.focus_set()
 
     def _gen_board_table(self):
         import os as _os
