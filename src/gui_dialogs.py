@@ -647,7 +647,7 @@ class BoardEntryDialog(tk.Toplevel):
 
 
 class SeatingAutoDialog(tk.Toplevel):
-    def __init__(self, parent, pairs, tables_count, all_students):
+    def __init__(self, parent, pairs, tables_count, all_students, reload_callback=None):
         super().__init__(parent)
         self.transient(parent)
         self.title('自动填写座位 - 搭档排序')
@@ -656,6 +656,7 @@ class SeatingAutoDialog(tk.Toplevel):
         self.grab_set()
         self.tables_count = tables_count
         self.all_students = all_students
+        self.reload_callback = reload_callback
 
         self.pairs = []
         for p in pairs:
@@ -675,6 +676,11 @@ class SeatingAutoDialog(tk.Toplevel):
         ttk.Button(btn_top, text='添加新搭档', command=self._add_pair).pack(side='left', padx=3)
         ttk.Button(btn_top, text='交换所有搭档位置', command=self._swap_all).pack(side='left', padx=3)
         ttk.Button(btn_top, text='按平均VP降序', command=self._sort_by_avg).pack(side='left', padx=3)
+        ttk.Button(btn_top, text='清空所有', command=self._clear_all).pack(side='left', padx=3)
+        self.reload_btn = ttk.Button(btn_top, text='从汇总表加载', command=self._reload_from_summary)
+        self.reload_btn.pack(side='left', padx=3)
+        if not self.reload_callback:
+            self.reload_btn.config(state='disabled')
 
         cols = ('idx', 'p1', 'p2', 'avg')
         tree_frame = ttk.Frame(self, padding=10)
@@ -693,6 +699,9 @@ class SeatingAutoDialog(tk.Toplevel):
         tree.pack(side='left', fill='both', expand=True)
         self.tree = tree
 
+        self.tip_label = ttk.Label(self, text='', foreground='gray', padding=10)
+        self.tip_label.pack(anchor='w')
+
         self._render_rows()
 
         row_btns = ttk.Frame(self, padding=(10, 0))
@@ -700,9 +709,6 @@ class SeatingAutoDialog(tk.Toplevel):
         ttk.Button(row_btns, text='上移', command=lambda: self._move(-1)).pack(side='left', padx=3)
         ttk.Button(row_btns, text='下移', command=lambda: self._move(1)).pack(side='left', padx=3)
         ttk.Button(row_btns, text='删除', command=self._delete_selected).pack(side='left', padx=3)
-
-        tip = ttk.Label(self, text=self._format_tip(), foreground='gray', padding=10)
-        tip.pack(anchor='w')
 
         bottom = ttk.Frame(self, padding=10)
         bottom.pack(fill='x')
@@ -740,6 +746,7 @@ class SeatingAutoDialog(tk.Toplevel):
             self.tree.insert('', 'end', iid=str(i),
                              values=(i + 1, p['p1'], p['p2'], f"{p['avg']:.2f}"),
                              tags=(tag,))
+        self.tip_label.config(text=self._format_tip())
 
     def _sort_by_avg(self):
         self.pairs.sort(key=lambda x: -x['avg'])
@@ -791,6 +798,24 @@ class SeatingAutoDialog(tk.Toplevel):
         indices = sorted([int(iid) for iid in sel], reverse=True)
         for idx in indices:
             del self.pairs[idx]
+        self._render_rows()
+
+    def _clear_all(self):
+        if not self.pairs:
+            return
+        if not messagebox.askyesno('确认', f'确定清空全部 {len(self.pairs)} 个搭档对？'):
+            return
+        self.pairs = []
+        self._render_rows()
+
+    def _reload_from_summary(self):
+        if not self.reload_callback:
+            return
+        new_pairs = self.reload_callback()
+        if not new_pairs:
+            messagebox.showinfo('提示', '汇总表中没有活跃搭档')
+            return
+        self.pairs = [dict(p) for p in new_pairs]
         self._render_rows()
 
     def _ok(self):

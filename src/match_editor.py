@@ -9,26 +9,21 @@ from openpyxl.styles import Font, Alignment
 
 from .formats import (
     BOARD_FONT_SIZE, GRADE_FONT_SIZE, BOARD_COL_WIDTHS, GRADE_COL_WIDTHS,
-    DIRS, PARTNER, pinyin_key as _pinyin_key, declarer_by_board, lead_seat,
+    PARTNER, declarer_by_board, lead_seat,
 )
 
-
-
 from .result_parser import (
-    _cn_to_int, _extract_table_nums, _extract_penalty_scores,
-    _is_standard_contract_header, _detect_format, _strip_penalty_desc,
-    _normalize_old_penalties, _parse_contract_part, _has_result_suffix,
-    _parse_full_contract, parse_result_string,
+    _extract_table_nums, _extract_penalty_scores,
+    _normalize_old_penalties, parse_result_string,
 )
 from .match_io import load_match_data
 
-
-from .contract import calc_score, calc_imp, score_to_trick_diff, format_result_string
+from .contract import calc_score, calc_imp
 from .project import get_match_path, load_project_config
-from .vp import calc_vp, guess_settle_boards
+from .vp import calc_vp
 from .gui_dialogs import (
     BatchStandardDialog, TableRosterDialog, BoardEntryDialog,
-    SeatingAutoDialog, AddPartnerDialog,
+    SeatingAutoDialog,
 )
 
 class MatchEditorWindow(tk.Toplevel):
@@ -1535,8 +1530,11 @@ class MatchEditorWindow(tk.Toplevel):
         ttk.Button(edit_btn_frame, text='生成座位表Excel', command=self._gen_seating_chart).pack(side='left', padx=5)
 
     def _auto_fill_seating(self):
-        pairs = self._load_pairs_for_dialog()
-        dlg = SeatingAutoDialog(self, pairs, self.tables_count, self._get_student_names())
+        pairs = self._load_pairs_from_tables()
+        if not pairs:
+            pairs = self._load_pairs_for_dialog()
+        dlg = SeatingAutoDialog(self, pairs, self.tables_count, self._get_student_names(),
+                                reload_callback=self._load_pairs_for_dialog)
         self.wait_window(dlg)
         if not dlg.result:
             return
@@ -1549,6 +1547,28 @@ class MatchEditorWindow(tk.Toplevel):
             self._ensure_table_count(tables_needed)
         self._apply_snake_seating(pairs_final)
         self._refresh_tables_tree_and_boards()
+
+    def _load_pairs_from_tables(self):
+        tables = self.data['tables']
+        pairs = []
+        for table_idx, t in enumerate(tables):
+            n = (t.get('north') or '').strip()
+            s = (t.get('south') or '').strip()
+            e = (t.get('east') or '').strip()
+            w = (t.get('west') or '').strip()
+            ns_pair = {'p1': n, 'p2': s, 'avg': 10.0} if n and s else None
+            ew_pair = {'p1': e, 'p2': w, 'avg': 10.0} if e and w else None
+            if table_idx % 2 == 0:
+                if ns_pair:
+                    pairs.append(ns_pair)
+                if ew_pair:
+                    pairs.append(ew_pair)
+            else:
+                if ew_pair:
+                    pairs.append(ew_pair)
+                if ns_pair:
+                    pairs.append(ns_pair)
+        return pairs
 
     def _load_pairs_for_dialog(self):
         from .project import get_score_summary_path

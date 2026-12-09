@@ -3,9 +3,9 @@ from pathlib import Path
 
 from openpyxl import load_workbook, Workbook
 
-from src.formats import apply_summary_format, is_valid_three_table, strip_excel_tables
-from src.match_io import load_match_data
-from src.project import list_matches, get_score_summary_path, match_number_from_filename
+from .formats import apply_summary_format, is_valid_three_table, strip_excel_tables
+from .match_io import load_match_data
+from .project import list_matches, get_score_summary_path, match_number_from_filename
 
 
 def _parse_match_num(path):
