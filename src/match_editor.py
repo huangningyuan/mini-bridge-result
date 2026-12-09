@@ -364,11 +364,13 @@ class MatchEditorWindow(tk.Toplevel):
         if field == 'contract':
             std_var = self.standard_input_vars.get(board_num)
             use_std = std_var.get().strip().upper() if std_var else None
+            default_decl = declarer_by_board(board_num)
             self._build_contract_picker(
                 tlp, x + tree.winfo_rootx(), y + tree.winfo_rooty() + h + 2,
                 cur_val,
                 lambda v: self._apply_board_contract_edit(board_num, tn, v),
-                use_std_text=use_std if use_std else None, multi=False)
+                use_std_text=use_std if use_std else None, multi=False,
+                default_declarer=default_decl)
         else:
             self._build_lead_picker(
                 tlp, x + tree.winfo_rootx(), y + tree.winfo_rooty() + h + 2,
@@ -475,8 +477,7 @@ class MatchEditorWindow(tk.Toplevel):
         col = tree.identify_column(event.x)
         if not row_id or not col:
             return 'break'
-        col_index = int(col.replace('#', '')) - 1
-        col_name = tree['columns'][col_index]
+        col_name = self._col_name(tree, col)
         if col_name != 'lead_ok':
             return 'break'
         bn = int(row_id)
@@ -507,6 +508,14 @@ class MatchEditorWindow(tk.Toplevel):
                     lbl.config(text=prefix % (std_display, std_score_text))
                 except Exception:
                     pass
+
+    @staticmethod
+    def _col_name(tree, col_id):
+        col_index = int(col_id.replace('#', '')) - 1
+        dc = tree['displaycolumns']
+        if dc and dc != ('',) and dc != ('#all',) and '#all' not in dc:
+            return dc[col_index]
+        return tree['columns'][col_index]
 
     @staticmethod
     def _num_display(v):
@@ -2526,8 +2535,7 @@ class MatchEditorWindow(tk.Toplevel):
         col_id = tree.identify_column(event.x)
         if not row_id or not col_id:
             return
-        col_index = int(col_id.replace('#', '')) - 1
-        col_name = tree['columns'][col_index]
+        col_name = self._col_name(tree, col_id)
         if col_name not in ('contract_input', 'lead'):
             return
         bbox = tree.bbox(row_id, col_id)
@@ -2551,14 +2559,16 @@ class MatchEditorWindow(tk.Toplevel):
         if col_name == 'contract_input':
             std_var = self.standard_input_vars.get(board_num)
             use_std = std_var.get().strip().upper() if std_var else None
+            default_decl = declarer_by_board(board_num)
             self._build_contract_picker(tlp, x + tree.winfo_rootx(), y + tree.winfo_rooty() + h + 2, cur_val,
                                         lambda v: self._apply_table_edit(v, table_num, board_num, col_name),
-                                        use_std_text=use_std if use_std else None, multi=False)
+                                        use_std_text=use_std if use_std else None, multi=False,
+                                        default_declarer=default_decl)
         else:
             self._build_lead_picker(tlp, x + tree.winfo_rootx(), y + tree.winfo_rooty() + h + 2, cur_val,
                                     table_num, board_num, col_name)
 
-    def _build_contract_picker(self, tlp, px, py, cur_val, on_confirm, use_std_text=None, multi=True, force_declarer=None):
+    def _build_contract_picker(self, tlp, px, py, cur_val, on_confirm, use_std_text=None, multi=True, force_declarer=None, default_declarer=None):
         frame = ttk.Frame(tlp, padding=6)
         frame.pack()
 
@@ -2603,6 +2613,8 @@ class MatchEditorWindow(tk.Toplevel):
         decl_init = prev['declarer'] if prev and prev.get('declarer') else ''
         if force_declarer:
             decl_init = force_declarer
+        elif not decl_init and default_declarer:
+            decl_init = default_declarer
         decl_var = tk.StringVar(value=decl_init)
         level_var = tk.StringVar(value=str(prev['level']) if prev and prev.get('level') else '')
         suit_var = tk.StringVar(value=prev['suit'] if prev and prev.get('suit') else '')
