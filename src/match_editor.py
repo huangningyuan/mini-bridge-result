@@ -1398,12 +1398,10 @@ class MatchEditorWindow(tk.Toplevel):
         seating_wb.save(out_path)
         seating_wb.close()
 
-        messagebox.showinfo('生成成功',
-                            '座位表已生成：\n%s\n\n桌数: %d（模板中 %d 个位置已填充）' % (
-                                out_path,
-                                self.tables_count,
-                                sum(1 for r in template_grid for v in r if v is not None),
-                            ))
+        try:
+            _os.startfile(out_path)
+        except Exception:
+            pass
 
     def _renumber_tables(self):
         row_list = []
@@ -3318,10 +3316,15 @@ class MatchEditorWindow(tk.Toplevel):
                             ws.cell(row=1, column=c, value=h)
                 _wb.save(match_path)
 
-            _, count = p.generate_board_table(self.project_dir, self.match_number, pbn_path)
+            board_xlsx_path, count = p.generate_board_table(self.project_dir, self.match_number, pbn_path)
         except Exception as e:
             messagebox.showerror('生成失败', str(e))
             return
+
+        try:
+            _os.startfile(board_xlsx_path)
+        except Exception:
+            pass
 
         self.data = load_match_data(self.project_dir, self.match_number) or self.data
         self.boards_count = len(self.data['boards'])
@@ -3330,8 +3333,6 @@ class MatchEditorWindow(tk.Toplevel):
 
         self._refresh_standard_tab()
         self._refresh_table_tabs()
-
-        messagebox.showinfo('生成成功', '牌型表已生成（%d 副）\n庄位已填入每副牌的标准结果位' % count)
 
     def _refresh_standard_tab(self):
         """重新读取 self.data 后，刷新标准结果 tab 的行（不重建整个 UI）。"""

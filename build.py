@@ -32,10 +32,14 @@ def step1_install():
 
 def step2_clean():
     print('[2/3] 清理旧构建...')
-    for d in ['build', 'dist']:
+    for d in ['build']:
         if os.path.exists(d):
             shutil.rmtree(d)
             print(f'  已删除 {d}/')
+    exe = os.path.join('dist', f'{APP_NAME}.exe')
+    if os.path.exists(exe):
+        os.remove(exe)
+        print(f'  已删除 {exe}')
     spec = f'{APP_NAME}.spec'
     if os.path.exists(spec):
         os.remove(spec)
