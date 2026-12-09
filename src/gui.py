@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
@@ -9,7 +10,12 @@ try:
 except ImportError:
     _HAS_DND = False
 
-GLOBAL_CONFIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data')
+def _get_app_dir():
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+GLOBAL_CONFIG_DIR = os.path.join(_get_app_dir(), 'data')
 GLOBAL_CONFIG_FILE = os.path.join(GLOBAL_CONFIG_DIR, 'global_config.json')
 
 def load_global_config():
