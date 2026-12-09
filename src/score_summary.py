@@ -3,7 +3,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook, Workbook
 
-from src.formats import apply_summary_format, is_valid_three_table
+from src.formats import apply_summary_format, is_valid_three_table, strip_excel_tables
 from src.match_io import load_match_data
 from src.project import list_matches, get_score_summary_path, match_number_from_filename
 
@@ -61,6 +61,7 @@ def clear_match_from_summary(project_dir, match_num):
         return False
 
     wb = load_workbook(str(summary_path))
+    strip_excel_tables(wb)
 
     cleared = False
     for sheet_name in ('课堂打牌', '定约选择', '首引'):
@@ -282,6 +283,7 @@ def sync_score_summary(project_dir, match_num=None):
         is_single = False
 
     wb = load_workbook(str(summary_path))
+    strip_excel_tables(wb)
 
     if need_lead_sheet and '首引' not in wb.sheetnames:
         wb.create_sheet('首引')
@@ -426,9 +428,37 @@ def _ensure_homework_column(ws, hw_num, header_row=1, skip_cols=2):
                     return c
             except (ValueError, TypeError):
                 pass
-    new_col = max(ws.max_column, skip_cols) + 1
+    last_header_col = skip_cols
+    for c in range(skip_cols + 1, ws.max_column + 1):
+        if ws.cell(header_row, c).value is not None:
+            last_header_col = c
+    new_col = last_header_col + 1
     ws.cell(header_row, new_col, hw_num)
     return new_col
+
+
+def _clean_homework_residuals(ws, header_row=1, name_col=1):
+    labels_to_remove = {'完成人数', '总计', '平均'}
+    rows_to_delete = []
+    for r in range(ws.max_row, header_row, -1):
+        v = ws.cell(r, name_col).value
+        if v is None or not str(v).strip() or str(v).strip() in labels_to_remove:
+            rows_to_delete.append(r)
+    for r in rows_to_delete:
+        ws.delete_rows(r, 1)
+    cols_to_delete = []
+    for c in range(ws.max_column, 1, -1):
+        h = ws.cell(header_row, c).value
+        if h is None or not str(h).strip():
+            has_data = False
+            for r in range(header_row + 1, ws.max_row + 1):
+                if ws.cell(r, c).value is not None:
+                    has_data = True
+                    break
+            if not has_data:
+                cols_to_delete.append(c)
+    for c in cols_to_delete:
+        ws.delete_cols(c, 1)
 
 
 def parse_homework_file(xls_path):
@@ -511,6 +541,7 @@ def import_homework_to_summary(project_dir, xls_path, homework_num, total_boards
         raise FileNotFoundError('汇总表不存在，请先同步比赛数据')
 
     wb = _load(str(summary_path))
+    strip_excel_tables(wb)
     _ensure_homework_sheets(wb)
 
     _write_homework_points(wb, homework_num, students)
@@ -534,6 +565,7 @@ def remove_homework_from_summary(project_dir, homework_num):
         raise FileNotFoundError('汇总表不存在')
 
     wb = _load(str(summary_path))
+    strip_excel_tables(wb)
     _ensure_homework_sheets(wb)
 
     for sheet_name in ['课后练习', '课后练习完成']:
@@ -578,6 +610,7 @@ def _recalc_homework_points_summary(wb):
     name_col = 1
     total_col = 2
     header_row = 1
+    _clean_homework_residuals(ws, header_row, name_col)
 
     last_col = None
     for c in range(1, ws.max_column + 1):
@@ -586,11 +619,6 @@ def _recalc_homework_points_summary(wb):
             break
 
     student_end = ws.max_row
-    for r in range(2, ws.max_row + 1):
-        v = ws.cell(r, name_col).value
-        if v and str(v).strip() == '完成人数':
-            student_end = r - 1
-            break
 
     for r in range(2, student_end + 1):
         name = ws.cell(r, name_col).value
@@ -629,23 +657,15 @@ def _recalc_homework_completion_summary(wb):
     name_col = 1
     total_col = 2
     header_row = 1
+    _clean_homework_residuals(ws, header_row, name_col)
 
-    finish_row = None
-    for r in range(2, ws.max_row + 1):
-        v = ws.cell(r, name_col).value
-        if v and str(v).strip() == '完成人数':
-            finish_row = r
-            break
-    if finish_row is None:
-        finish_row = ws.max_row + 1
-        ws.cell(finish_row, name_col, '完成人数')
+    student_end = ws.max_row
 
     total_boards = None
-    hw_total_boards_path = None
-    for r in range(1, ws.max_row + 1):
+    for r in range(header_row + 1, student_end + 1):
         for c in range(3, ws.max_column + 1):
             v = ws.cell(r, c).value
-            if v is not None and finish_row != r:
+            if v is not None:
                 try:
                     iv = int(v)
                     if 4 <= iv <= 16:
@@ -668,7 +688,7 @@ def _recalc_homework_completion_summary(wb):
         except (ValueError, TypeError):
             continue
         cnt = 0
-        for r in range(2, finish_row):
+        for r in range(header_row + 1, student_end + 1):
             v = ws.cell(r, c).value
             if v is not None:
                 try:
@@ -678,7 +698,7 @@ def _recalc_homework_completion_summary(wb):
                     pass
         completion_count[col_num] = cnt
 
-    for r in range(2, finish_row):
+    for r in range(header_row + 1, student_end + 1):
         name = ws.cell(r, name_col).value
         if not name:
             continue
@@ -700,6 +720,10 @@ def _recalc_homework_completion_summary(wb):
                     pass
         ws.cell(r, total_col, total_val)
 
+    _sort_data_rows(ws, header_row, student_end, total_col, reverse=True)
+
+    finish_row = ws.max_row + 1
+    ws.cell(finish_row, name_col, '完成人数')
     for c in range(3, ws.max_column + 1):
         h = ws.cell(header_row, c).value
         if h is None:
@@ -710,8 +734,6 @@ def _recalc_homework_completion_summary(wb):
             continue
         ws.cell(finish_row, c, completion_count.get(col_num, 0))
 
-    _sort_data_rows(ws, header_row, finish_row - 1, total_col, reverse=True)
-
 
 def _write_homework_points(wb, hw_num, students):
     ws = wb['课后练习']
@@ -719,6 +741,7 @@ def _write_homework_points(wb, hw_num, students):
     total_col = 2
     last_col_header = '正分次数'
     header_row = 1
+    _clean_homework_residuals(ws, header_row, name_col)
 
     last_col = None
     for c in range(1, ws.max_column + 1):
@@ -783,11 +806,12 @@ def _write_homework_completion(wb, hw_num, students, total_boards):
     name_col = 1
     total_col = 2
     header_row = 1
+    _clean_homework_residuals(ws, header_row, name_col)
 
     hw_col = _ensure_homework_column(ws, hw_num, header_row, skip_cols=2)
 
     name_to_row = {}
-    for r in range(2, ws.max_row + 1):
+    for r in range(header_row + 1, ws.max_row + 1):
         name = ws.cell(r, name_col).value
         if name and str(name).strip():
             name_to_row[str(name).strip()] = r
@@ -805,7 +829,16 @@ def _write_homework_completion(wb, hw_num, students, total_boards):
         else:
             ws.cell(r, hw_col).value = None
 
-    completion_count = 0
+    completion_count = {}
+    for c in range(3, ws.max_column + 1):
+        h = ws.cell(header_row, c).value
+        if h is None:
+            continue
+        try:
+            completion_count[int(h)] = 0
+        except (ValueError, TypeError):
+            continue
+
     for name, r in name_to_row.items():
         total_val = 0
         for c in range(3, ws.max_column + 1):
@@ -822,31 +855,26 @@ def _write_homework_completion(wb, hw_num, students, total_boards):
                     iv = int(v)
                     if iv == total_boards:
                         total_val += 1
+                        if col_num in completion_count:
+                            completion_count[col_num] += 1
                 except (ValueError, TypeError):
                     pass
         ws.cell(r, total_col, total_val)
 
-        cur_v = ws.cell(r, hw_col).value
-        if cur_v is not None:
-            try:
-                if int(cur_v) == total_boards:
-                    completion_count += 1
-            except (ValueError, TypeError):
-                pass
+    student_end = ws.max_row
+    _sort_data_rows(ws, header_row, student_end, total_col, reverse=True)
 
-    finish_row = None
-    for r in range(2, ws.max_row + 1):
-        v = ws.cell(r, name_col).value
-        if v and str(v).strip() == '完成人数':
-            finish_row = r
-            break
-    if finish_row is None:
-        finish_row = ws.max_row + 1
-        ws.cell(finish_row, name_col, '完成人数')
-
-    ws.cell(finish_row, hw_col, completion_count)
-
-    _sort_data_rows(ws, header_row, finish_row - 1, total_col, reverse=True)
+    finish_row = ws.max_row + 1
+    ws.cell(finish_row, name_col, '完成人数')
+    for c in range(3, ws.max_column + 1):
+        h = ws.cell(header_row, c).value
+        if h is None:
+            continue
+        try:
+            col_num = int(h)
+        except (ValueError, TypeError):
+            continue
+        ws.cell(finish_row, c, completion_count.get(col_num, 0))
 
 
 def _find_student_end_row(ws, name_col=1):
@@ -1143,6 +1171,7 @@ def _recompute_homework_totals(wb, project_dir):
     if '课后练习' in wb.sheetnames:
         ws = wb['课后练习']
         header_row = 1
+        _clean_homework_residuals(ws, header_row, 1)
 
         last_col = None
         hw_cols = []
@@ -1157,7 +1186,7 @@ def _recompute_homework_totals(wb, project_dir):
                 hw_cols.append((int(s), c))
         hw_cols.sort(key=lambda x: x[0])
 
-        for r in range(2, ws.max_row + 1):
+        for r in range(header_row + 1, ws.max_row + 1):
             name = ws.cell(r, 1).value
             if not name:
                 continue
@@ -1177,9 +1206,12 @@ def _recompute_homework_totals(wb, project_dir):
             if last_col:
                 ws.cell(r, last_col, positive_count)
 
+        _sort_data_rows(ws, header_row, ws.max_row, 2, reverse=True)
+
     if '课后练习完成' in wb.sheetnames:
         ws = wb['课后练习完成']
         header_row = 1
+        _clean_homework_residuals(ws, header_row, 1)
 
         hw_cols = []
         for c in range(3, ws.max_column + 1):
@@ -1191,15 +1223,10 @@ def _recompute_homework_totals(wb, project_dir):
                     pass
         hw_cols.sort(key=lambda x: x[0])
 
-        finish_row = None
-        for r in range(2, ws.max_row + 1):
+        for r in range(header_row + 1, ws.max_row + 1):
             name = ws.cell(r, 1).value
             if not name:
                 continue
-            if isinstance(name, str) and name.strip() in ('完成人数',):
-                finish_row = r
-                continue
-
             done_count = 0
             for _, col in hw_cols:
                 v = ws.cell(r, col).value
@@ -1211,18 +1238,21 @@ def _recompute_homework_totals(wb, project_dir):
                         pass
             ws.cell(r, 2, done_count)
 
-        if finish_row:
-            for _, col in hw_cols:
-                col_count = 0
-                for r in range(2, ws.max_row + 1):
-                    name = ws.cell(r, 1).value
-                    if not name or (isinstance(name, str) and name.strip() in ('完成人数',)):
-                        continue
-                    v = ws.cell(r, col).value
-                    if v is not None:
-                        try:
-                            if int(v) == total_boards:
-                                col_count += 1
-                        except (ValueError, TypeError):
-                            pass
-                ws.cell(finish_row, col, col_count)
+        _sort_data_rows(ws, header_row, ws.max_row, 2, reverse=True)
+
+        finish_row = ws.max_row + 1
+        ws.cell(finish_row, 1, '完成人数')
+        for _, col in hw_cols:
+            col_count = 0
+            for r in range(header_row + 1, ws.max_row):
+                name = ws.cell(r, 1).value
+                if not name or str(name).strip() in ('完成人数',):
+                    continue
+                v = ws.cell(r, col).value
+                if v is not None:
+                    try:
+                        if int(v) == total_boards:
+                            col_count += 1
+                    except (ValueError, TypeError):
+                        pass
+            ws.cell(finish_row, col, col_count)

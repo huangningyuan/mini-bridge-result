@@ -1,4 +1,33 @@
 from openpyxl.styles import Alignment, Border, Font, Side
+from openpyxl.utils import get_column_letter
+
+
+def strip_excel_tables(wb):
+    for ws in wb.worksheets:
+        ws._tables.clear()
+
+
+def _char_width(c):
+    if ord(c) > 127:
+        return 2.0
+    return 1.0
+
+
+def _estimate_col_width(ws, col, header_width=0, min_width=0, max_width=None):
+    max_w = header_width
+    for r in range(1, ws.max_row + 1):
+        v = ws.cell(r, col).value
+        if v is None:
+            continue
+        s = str(v)
+        w = sum(_char_width(c) for c in s) + 2.0
+        if w > max_w:
+            max_w = w
+    if min_width and max_w < min_width:
+        max_w = min_width
+    if max_width and max_w > max_width:
+        max_w = max_width
+    return max_w
 
 DEFAULT_FONT_NAME = '等线'
 CENTER_ALIGN = Alignment(horizontal='center', vertical='center')
@@ -95,6 +124,21 @@ def apply_summary_format(ws, sheet_name):
             t_border = thick if cell.row == 1 else thin
             b_border = thick if cell.row == (last_row or ws.max_row) else thin
             cell.border = Border(left=l_border, right=r_border, top=t_border, bottom=b_border)
+
+    if sheet_name in ('课后练习', '课后练习完成'):
+        c1_width = _estimate_col_width(ws, 1, header_width=6.0, min_width=8.0, max_width=20.0)
+        ws.column_dimensions['A'].width = c1_width
+        c2_hdr = 6.0 if sheet_name == '课后练习' else 8.0
+        c2_width = _estimate_col_width(ws, 2, header_width=c2_hdr, min_width=6.0, max_width=12.0)
+        ws.column_dimensions['B'].width = c2_width
+        for c in range(3, (last_col or ws.max_column) + 1):
+            letter = get_column_letter(c)
+            ws.column_dimensions[letter].width = 6.5
+    else:
+        for c in range(1, (last_col or ws.max_column) + 1):
+            letter = get_column_letter(c)
+            w = _estimate_col_width(ws, c, header_width=6.0, min_width=6.0, max_width=25.0)
+            ws.column_dimensions[letter].width = w
 
 DIRS = ['N', 'E', 'S', 'W']
 PARTNER = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}

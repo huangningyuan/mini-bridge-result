@@ -4,6 +4,7 @@ import re
 
 import openpyxl
 
+from .formats import strip_excel_tables
 from . import students as students_module
 from .contract import calc_imp
 from .vp import calc_vp
@@ -250,6 +251,7 @@ def generate_board_table(project_dir, match_number, pbn_path):
         try:
             import openpyxl
             wb = openpyxl.load_workbook(match_path)
+            strip_excel_tables(wb)
             for sn in wb.sheetnames:
                 if not sn.isdigit():
                     continue
@@ -271,6 +273,7 @@ def update_board_cells(project_dir, match_number, board_num, table_num, **kwargs
     """Update cells for a specific board and table. kwargs keys map to header names."""
     path = get_match_path(project_dir, match_number)
     wb = openpyxl.load_workbook(path)
+    strip_excel_tables(wb)
     ws = wb[str(board_num)]
     
     col_map = {}
@@ -298,6 +301,7 @@ def update_main_sheet(project_dir, match_number):
     """Recompute the main sheet: IMP sums, VP, completed boards, personal stats."""
     path = get_match_path(project_dir, match_number)
     wb = openpyxl.load_workbook(path)
+    strip_excel_tables(wb)
     ws_main = wb['成绩']
     
     table_count = ws_main.max_row - 1

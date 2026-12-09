@@ -30,6 +30,24 @@
 
 判断标准：如果写完代码后，让一个只看文档不看 git log 的人能准确知道新功能怎么用、数据存哪里、格式是什么——文档就到位了。
 
+## 新增第三方库必须同步 build 脚本
+
+项目用 `build.py`（PyInstaller）打 exe。任何时候代码里 `import` 了一个**新的第三方包**（不是 Python 标准库），必须同时更新以下文件：
+
+1. **`build.py` 的 `REQUIRED_PACKAGES` 列表** — 加上 `包名==版本号`
+2. **如果是含二进制资源/Tcl 脚本的包**（如 tkinterdnd2、pypinyin 这类），还要在 PyInstaller 命令里加 `--collect-all 包名`
+
+**已打包的第三方库清单**（改完 build.py 记得同步更新这里）：
+
+| 库 | 用途 | collect-all |
+|---|------|-------------|
+| openpyxl | 读写 .xlsx | 否 |
+| xlrd | 读旧版 .xls | 否 |
+| pypinyin | 拼音排序 | 是 |
+| tkinterdnd2 | 拖拽导入文件 | 是 |
+
+常见需要 `--collect-all` 的场景：包内带有 `.tcl`、`.dll`、`.data`、语料词典等运行时资源，PyInstaller 默认扫不到。如果不加 `--collect-all` 导致打包后 exe 运行报"找不到资源文件"，就是这种情况。
+
 ## 文件位置约定
 
 - 项目根路径由 `data/global_config.json` 中的 `current_project_dir` 字段确定，不要硬编码猜测

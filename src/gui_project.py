@@ -4,6 +4,8 @@ from tkinter import ttk, messagebox, filedialog
 
 from openpyxl import load_workbook
 
+from .formats import strip_excel_tables
+
 try:
     from tkinterdnd2 import DND_FILES
     _HAS_DND = True
@@ -76,24 +78,26 @@ class ProjectWindow(tk.Toplevel):
         self._refresh_match_list()
 
     def _build_score_summary_tab(self):
-        tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text='成绩汇总')
+        self.score_tab_frame = ttk.Frame(self.notebook, padding=10)
+        self.notebook.add(self.score_tab_frame, text='成绩汇总')
 
-        toolbar = ttk.Frame(tab)
+        toolbar = ttk.Frame(self.score_tab_frame)
         toolbar.pack(fill='x', pady=(0, 5))
         ttk.Button(toolbar, text='导入课后练习', command=self._import_homework).pack(side='left', padx=3)
         ttk.Button(toolbar, text='删除课后练习', command=self._remove_homework).pack(side='left', padx=3)
+        if _HAS_DND:
+            ttk.Label(toolbar, text='（可拖拽 .xls 到窗口）', foreground='gray').pack(side='left', padx=6)
         self.sync_status = ttk.Label(toolbar, text='', foreground='gray')
         self.sync_status.pack(side='left', padx=10)
 
-        inner = ttk.Notebook(tab)
-        inner.pack(fill='both', expand=True)
+        self.score_inner = ttk.Notebook(self.score_tab_frame)
+        self.score_inner.pack(fill='both', expand=True)
 
-        self._build_play_tab(inner)
-        self._build_contract_tab(inner)
-        self._build_lead_tab(inner)
-        self._build_homework_points_tab(inner)
-        self._build_homework_done_tab(inner)
+        self._build_play_tab(self.score_inner)
+        self._build_contract_tab(self.score_inner)
+        self._build_lead_tab(self.score_inner)
+        self._build_homework_points_tab(self.score_inner)
+        self._build_homework_done_tab(self.score_inner)
 
         self._refresh_all_tabs()
 
@@ -329,6 +333,7 @@ class ProjectWindow(tk.Toplevel):
     def _toggle_pair_active(self, row_data):
         path = self._get_summary_path()
         wb = load_workbook(path)
+        strip_excel_tables(wb)
         ws = wb['课堂打牌']
 
         excel_row = row_data['row']
@@ -353,6 +358,7 @@ class ProjectWindow(tk.Toplevel):
     def _resort_and_rank_play(self):
         path = self._get_summary_path()
         wb = load_workbook(path)
+        strip_excel_tables(wb)
         ws = wb['课堂打牌']
 
         header_row = 1
@@ -851,8 +857,19 @@ class ProjectWindow(tk.Toplevel):
     def _init_dnd(self):
         try:
             from tkinterdnd2 import DND_FILES
+            try:
+                self.tk.call('package', 'require', 'tkdnd')
+            except Exception:
+                pass
             self.drop_target_register(DND_FILES)
             self.dnd_bind('<<Drop>>', self._on_drop)
+            for w in (self.notebook, getattr(self, 'score_tab_frame', None), getattr(self, 'score_inner', None)):
+                if w is not None:
+                    try:
+                        w.drop_target_register(DND_FILES)
+                        w.dnd_bind('<<Drop>>', self._on_drop)
+                    except Exception:
+                        pass
         except Exception:
             pass
 
@@ -861,6 +878,11 @@ class ProjectWindow(tk.Toplevel):
         xls_paths = [p for p in paths if p.lower().endswith('.xls')]
         if not xls_paths:
             return
+        try:
+            tab_idx = self.notebook.index('end') - 1
+            self.notebook.select(tab_idx)
+        except Exception:
+            pass
         self._import_homework_file(xls_paths[0])
 
     @staticmethod
