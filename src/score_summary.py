@@ -179,6 +179,7 @@ def _recompute_contract_rate_after_clear(wb, cleared_num):
                 pass
     match_cols.sort(key=lambda x: x[0])
 
+    _remove_reserved_rows(ws, name_col)
     student_end = _find_student_end_row(ws, name_col)
 
     for r in range(2, student_end + 1):
@@ -207,6 +208,7 @@ def _recompute_contract_rate_after_clear(wb, cleared_num):
                     pass
         avg_val = round(sum(col_vals) / len(col_vals), 2) if col_vals else None
         ws.cell(total_r, col).value = avg_val
+    ws.cell(total_r, name_col, '平均')
 
 
 def _recompute_lead_errors_after_clear(wb, cleared_num):
@@ -229,6 +231,7 @@ def _recompute_lead_errors_after_clear(wb, cleared_num):
                 pass
     match_cols.sort(key=lambda x: x[0])
 
+    _remove_reserved_rows(ws, name_col)
     student_end = _find_student_end_row(ws, name_col)
 
     for r in range(2, student_end + 1):
@@ -245,6 +248,21 @@ def _recompute_lead_errors_after_clear(wb, cleared_num):
         ws.cell(r, total_col).value = total_val if has_any else None
 
     _sort_data_rows(ws, header_row, student_end, total_col, reverse=True)
+
+    total_r = student_end + 1
+    for _, col in match_cols:
+        s = 0
+        has = False
+        for r in range(header_row + 1, student_end + 1):
+            v = ws.cell(r, col).value
+            if v is not None and v != '':
+                try:
+                    s += int(v)
+                    has = True
+                except (ValueError, TypeError):
+                    pass
+        ws.cell(total_r, col).value = s if has else None
+    ws.cell(total_r, name_col, '总计')
 
 
 def sync_score_summary(project_dir, match_num=None):
@@ -388,11 +406,11 @@ def _init_homework_sheets(wb):
     for name, last_col_header in [('课后练习', '正分次数'), ('课后练习完成', None)]:
         ws = wb[name]
         if name == '课后练习':
-            ws.cell(1, 1, '姓名')
+            ws.cell(1, 1, '课后')
             ws.cell(1, 2, '总分')
             ws.cell(1, 3, last_col_header)
         else:
-            ws.cell(1, 1, '姓名')
+            ws.cell(1, 1, '完成')
             ws.cell(1, 2, '总分')
 
 
@@ -404,16 +422,16 @@ def _ensure_homework_sheets(wb):
 
     ws1 = wb['课后练习']
     cur = ws1.cell(1, 1).value
-    if cur is None or str(cur).strip() in ('列1', ''):
-        ws1.cell(1, 1, '姓名')
+    if cur is None or str(cur).strip() in ('列1', '', '姓名'):
+        ws1.cell(1, 1, '课后')
     cur = ws1.cell(1, 2).value
     if cur is None or str(cur).strip() in ('列2', ''):
         ws1.cell(1, 2, '总分')
 
     ws2 = wb['课后练习完成']
     cur = ws2.cell(1, 1).value
-    if cur is None or str(cur).strip() in ('列1', ''):
-        ws2.cell(1, 1, '姓名')
+    if cur is None or str(cur).strip() in ('列1', '', '姓名'):
+        ws2.cell(1, 1, '完成')
     cur = ws2.cell(1, 2).value
     if cur is None or str(cur).strip() in ('列2', ''):
         ws2.cell(1, 2, '总分')
@@ -877,13 +895,23 @@ def _write_homework_completion(wb, hw_num, students, total_boards):
         ws.cell(finish_row, c, completion_count.get(col_num, 0))
 
 
+_RESERVED_LABELS = {'平均', '总计', '完成人数'}
+
+
 def _find_student_end_row(ws, name_col=1):
     last = 1
     for r in range(2, ws.max_row + 1):
         v = ws.cell(r, name_col).value
-        if v is not None and str(v).strip():
+        if v is not None and str(v).strip() not in _RESERVED_LABELS:
             last = r
     return last
+
+
+def _remove_reserved_rows(ws, name_col=1):
+    for r in range(ws.max_row, 1, -1):
+        v = ws.cell(r, name_col).value
+        if v is not None and str(v).strip() in _RESERVED_LABELS:
+            ws.delete_rows(r, 1)
 
 
 def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
@@ -983,7 +1011,7 @@ def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
     students = {}
     for r in range(2, ws.max_row + 1):
         name = ws.cell(r, name_col).value
-        if name and str(name).strip():
+        if name and str(name).strip() not in _RESERVED_LABELS:
             students[str(name).strip()] = r
 
     for mn in write_nums:
@@ -1044,6 +1072,7 @@ def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
     if is_single:
         return
 
+    _remove_reserved_rows(ws, name_col)
     student_max_row = _find_student_end_row(ws, name_col)
     _sort_data_rows(ws, header_row, student_max_row, avg_col, reverse=True)
 
@@ -1076,7 +1105,7 @@ def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
     students = {}
     for r in range(2, ws.max_row + 1):
         name = ws.cell(r, name_col).value
-        if name and str(name).strip():
+        if name and str(name).strip() not in _RESERVED_LABELS:
             students[str(name).strip()] = r
 
     for mn in write_nums:
@@ -1138,6 +1167,7 @@ def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
     if is_single:
         return
 
+    _remove_reserved_rows(ws, name_col)
     student_max_row = _find_student_end_row(ws, name_col)
     _sort_data_rows(ws, header_row, student_max_row, total_col, reverse=True)
 

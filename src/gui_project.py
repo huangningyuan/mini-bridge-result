@@ -6,12 +6,6 @@ from openpyxl import load_workbook
 
 from .formats import strip_excel_tables
 
-try:
-    from tkinterdnd2 import DND_FILES
-    _HAS_DND = True
-except ImportError:
-    _HAS_DND = False
-
 from .gui_dialogs import StudentManageDialog, SettingsDialog, NewMatchDialog
 from .score_summary import (
     parse_homework_file,
@@ -37,9 +31,6 @@ class ProjectWindow(tk.Toplevel):
 
         self._build_match_list_tab()
         self._build_score_summary_tab()
-
-        if _HAS_DND:
-            self._init_dnd()
 
     def _auto_extract_students(self):
         from . import project as p
@@ -85,8 +76,6 @@ class ProjectWindow(tk.Toplevel):
         toolbar.pack(fill='x', pady=(0, 5))
         ttk.Button(toolbar, text='导入课后练习', command=self._import_homework).pack(side='left', padx=3)
         ttk.Button(toolbar, text='删除课后练习', command=self._remove_homework).pack(side='left', padx=3)
-        if _HAS_DND:
-            ttk.Label(toolbar, text='（可拖拽 .xls 到窗口）', foreground='gray').pack(side='left', padx=6)
         self.sync_status = ttk.Label(toolbar, text='', foreground='gray')
         self.sync_status.pack(side='left', padx=10)
 
@@ -854,68 +843,6 @@ class ProjectWindow(tk.Toplevel):
 
         wb.close()
 
-    def _init_dnd(self):
-        try:
-            from tkinterdnd2 import DND_FILES
-            try:
-                self.tk.call('package', 'require', 'tkdnd')
-            except Exception:
-                pass
-            self.drop_target_register(DND_FILES)
-            self.dnd_bind('<<Drop>>', self._on_drop)
-            for w in (self.notebook, getattr(self, 'score_tab_frame', None), getattr(self, 'score_inner', None)):
-                if w is not None:
-                    try:
-                        w.drop_target_register(DND_FILES)
-                        w.dnd_bind('<<Drop>>', self._on_drop)
-                    except Exception:
-                        pass
-        except Exception:
-            pass
-
-    def _on_drop(self, event):
-        paths = self._parse_dnd_paths(event.data)
-        xls_paths = [p for p in paths if p.lower().endswith('.xls')]
-        if not xls_paths:
-            return
-        try:
-            tab_idx = self.notebook.index('end') - 1
-            self.notebook.select(tab_idx)
-        except Exception:
-            pass
-        self._import_homework_file(xls_paths[0])
-
-    @staticmethod
-    def _parse_dnd_paths(data):
-        if not data:
-            return []
-        if data.startswith('{'):
-            parts = []
-            cur = ''
-            in_brace = False
-            i = 0
-            while i < len(data):
-                c = data[i]
-                if c == '{':
-                    in_brace = True
-                elif c == '}':
-                    in_brace = False
-                    if cur:
-                        parts.append(cur)
-                        cur = ''
-                elif c == ' ' and not in_brace:
-                    if cur:
-                        parts.append(cur)
-                        cur = ''
-                else:
-                    cur += c
-                i += 1
-            if cur:
-                parts.append(cur)
-            return parts
-        else:
-            return data.split()
-
     def _import_homework(self):
         from .gui import get_recent_hw_dir, set_recent_hw_dir
 
@@ -924,7 +851,7 @@ class ProjectWindow(tk.Toplevel):
             init_dir = self.project_dir
 
         xls_path = filedialog.askopenfilename(
-            title='选择课后练习成绩文件（可拖拽 .xls 到窗口）',
+            title='选择课后练习成绩文件',
             initialdir=init_dir,
             filetypes=[('Excel 文件', '*.xls'), ('所有文件', '*.*')]
         )

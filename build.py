@@ -10,7 +10,6 @@ REQUIRED_PACKAGES = [
     'openpyxl==3.1.5',
     'xlrd==2.0.2',
     'pypinyin==0.55.0',
-    'tkinterdnd2==0.7.0',
     'pyinstaller==6.22.3',
 ]
 
@@ -54,7 +53,6 @@ def step3_build():
         '--noconfirm', '--clean',
         '--onefile', '--windowed',
         '--name', APP_NAME,
-        '--collect-all', 'tkinterdnd2',
         '--collect-all', 'pypinyin',
         ENTRY,
     ]

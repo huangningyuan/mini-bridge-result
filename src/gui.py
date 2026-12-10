@@ -4,12 +4,6 @@ import sys
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
-try:
-    from tkinterdnd2 import DND_FILES
-    _HAS_DND = True
-except ImportError:
-    _HAS_DND = False
-
 def _get_app_dir():
     if getattr(sys, 'frozen', False):
         return os.path.dirname(sys.executable)
@@ -56,18 +50,8 @@ class MainWindow(tk.Tk):
         self.title('迷你桥牌课堂成绩管理')
         self.geometry('900x650')
         self.current_project = None
-        if _HAS_DND:
-            self._init_dnd()
         self._build_ui()
         self._refresh_recent()
-
-    def _init_dnd(self):
-        try:
-            from tkinterdnd2 import DND_FILES
-            self.tk.call('package', 'require', 'tkdnd')
-            self.drop_target_register(DND_FILES)
-        except Exception:
-            pass
 
     def _build_ui(self):
         top = ttk.Frame(self, padding=10)
