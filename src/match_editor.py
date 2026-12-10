@@ -344,6 +344,10 @@ class MatchEditorWindow(tk.Toplevel):
         col = tree.identify_column(event.x)
         if not row_id or not col:
             return
+        col_index = int(col.replace('#', '')) - 1
+        col_name = tree['columns'][col_index]
+        if col_name not in ('contract', 'lead'):
+            return
         tn = int(row_id)
 
         board_data = self.data['boards'].get(board_num, {})
@@ -479,24 +483,100 @@ class MatchEditorWindow(tk.Toplevel):
             row_data['contract_correct'] = None
 
         self._refresh_board_tree_row(board_num, table_num)
-        self._auto_detect_bad_hand_single(board_num, table_num)
+        self._auto_check_lead_ok_single(board_num, table_num)
         self._refresh_board_tree_row(board_num, table_num)
         self._refresh_table_tree_row(table_num, board_num)
         self._refresh_grade()
 
-    def _auto_detect_bad_hand_single(self, board_num, table_num):
+    def _auto_check_lead_ok_single(self, board_num, table_num):
+        from .pbn_reader import is_lead_out_of_hand, lead_seat
+        row_data = self.data['boards'].get(board_num, {}).get('table_rows', {}).get(table_num, {})
+        lead = row_data.get('lead', '') or ''
+        ci = row_data.get('contract_input', '') or ''
+
+        if not lead or not ci or (len(ci.strip()) == 1 and ci.strip() in 'NESW'):
+            if row_data.get('lead_ok') in ('bad_hand', 'ok', 'err'):
+                row_data['lead_ok'] = None
+            return
+
+        decl = ci[0] if ci and ci[0] in 'NESW' else ''
+        if not decl:
+            return
+
         pbn_board = self.pbn_boards.get(board_num)
         if not pbn_board:
             return
-        from .pbn_reader import is_lead_out_of_hand
-        row_data = self.data['boards'].get(board_num, {}).get('table_rows', {}).get(table_num, {})
-        if row_data.get('lead_ok') == 'bad_hand':
+
+        penalties = self.data.setdefault('penalties', [])
+        penalty_line = '第%d桌第%d副首引牌张不在首攻人手中，NS-1 EW-1' % (table_num, board_num)
+
+        if is_lead_out_of_hand(pbn_board, decl, lead):
+            row_data['lead_ok'] = 'bad_hand'
+            if penalty_line not in penalties:
+                penalties.append(penalty_line)
             return
+
+        track_lead = self.cfg.get('track_opening_lead', False) if self.cfg else False
+        if not track_lead:
+            if row_data.get('lead_ok') == 'bad_hand':
+                row_data['lead_ok'] = None
+                if penalty_line in penalties:
+                    penalties.remove(penalty_line)
+            return
+
+        from .opening_lead import check_lead, load_rules_from_config
+        load_rules_from_config(self.cfg)
+        suit_char = None
+        if len(ci) >= 2:
+            if ci.endswith('NT'):
+                suit_char = 'NT'
+            else:
+                tail = ci[-1]
+                if tail in 'CDHS':
+                    suit_char = tail
+        if not suit_char:
+            return
+
+        leader = lead_seat(decl)
+        leader_hand = pbn_board.get('deal', {}).get('hands', {}).get(leader, {})
+        if not leader_hand:
+            return
+
+        result, _ = check_lead(leader_hand, suit_char, lead)
+        new_val = result if result else 'ok'
+
+        old_val = row_data.get('lead_ok')
+        row_data['lead_ok'] = new_val
+
+        if old_val == 'bad_hand' and penalty_line in penalties:
+            penalties.remove(penalty_line)
+
+    def _auto_detect_bad_hand_single(self, board_num, table_num):
+        row_data = self.data['boards'].get(board_num, {}).get('table_rows', {}).get(table_num, {})
         lead = row_data.get('lead', '') or ''
         ci = row_data.get('contract_input', '') or ''
         decl = ci[0] if ci and ci[0] in 'NESW' else ''
-        if decl and lead and is_lead_out_of_hand(pbn_board, decl, lead):
+        if not decl or not lead:
+            if row_data.get('lead_ok') == 'bad_hand':
+                row_data['lead_ok'] = None
+            return
+
+        pbn_board = self.pbn_boards.get(board_num)
+        if not pbn_board:
+            return
+
+        from .pbn_reader import is_lead_out_of_hand
+        penalties = self.data.setdefault('penalties', [])
+        penalty_line = '第%d桌第%d副首引牌张不在首攻人手中，NS-1 EW-1' % (table_num, board_num)
+
+        if is_lead_out_of_hand(pbn_board, decl, lead):
             row_data['lead_ok'] = 'bad_hand'
+            if penalty_line not in penalties:
+                penalties.append(penalty_line)
+        elif row_data.get('lead_ok') == 'bad_hand':
+            row_data['lead_ok'] = None
+            if penalty_line in penalties:
+                penalties.remove(penalty_line)
 
     def _on_board_click_lead_ok(self, event, board_num):
         sel_info = self._board_trees.get(board_num)
@@ -2638,6 +2718,8 @@ class MatchEditorWindow(tk.Toplevel):
             row_data['contract_correct'] = None
 
         self._refresh_table_row(table_num, board_num)
+        self._auto_check_lead_ok_single(board_num, table_num)
+        self._refresh_table_row(table_num, board_num)
         self._refresh_board_tree_row(board_num, table_num)
         self._refresh_grade()
 
@@ -2652,6 +2734,9 @@ class MatchEditorWindow(tk.Toplevel):
         row_id = tree.identify_row(event.y)
         col_id = tree.identify_column(event.x)
         if not row_id or not col_id:
+            return
+        col_name = self._col_name(tree, col_id)
+        if col_name not in ('contract_input', 'lead'):
             return
 
         board_num = int(row_id)
