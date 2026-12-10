@@ -1105,9 +1105,8 @@ def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
     _remove_reserved_rows(ws, name_col)
     student_max_row = _find_student_end_row(ws, name_col)
 
-    if not is_single:
-        _sort_data_rows(ws, header_row, student_max_row, avg_col, reverse=True)
-        student_max_row = _find_student_end_row(ws, name_col)
+    _sort_data_rows(ws, header_row, student_max_row, avg_col, reverse=True)
+    student_max_row = _find_student_end_row(ws, name_col)
 
     total_r = student_max_row + 1
     for mn in all_nums:
@@ -1236,9 +1235,8 @@ def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
     _remove_reserved_rows(ws, name_col)
     student_max_row = _find_student_end_row(ws, name_col)
 
-    if not is_single:
-        _sort_data_rows(ws, header_row, student_max_row, total_col, reverse=True)
-        student_max_row = _find_student_end_row(ws, name_col)
+    _sort_data_rows(ws, header_row, student_max_row, total_col, reverse=True)
+    student_max_row = _find_student_end_row(ws, name_col)
 
     total_r = student_max_row + 1
     lead_total_r = student_max_row + 2
