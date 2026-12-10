@@ -157,6 +157,7 @@ def load_match_data(project_dir, match_number):
                     'ew_adj': 0,
                     'completed': done_boards or 0,
                     'settle_boards': settle_boards,
+                    '_settle_manual': (settle_boards_raw is not None) and (settle_boards != done_boards),
                     'three_person': is_three,
                     'start_board': str(start_board_val).strip() if start_board_val else '',
                 }
@@ -187,6 +188,7 @@ def load_match_data(project_dir, match_number):
         col_ok_count = 4 if has_new_cols else None
         col_rate = 5 if has_new_cols else 3
         col_lead = 6 if has_new_cols else 4
+        col_lead_total = 7 if (has_new_cols and ws.max_column >= 7) else None
 
         group_size = 0
         for r in range(header_row + 1, ws.max_row + 1):
@@ -210,6 +212,7 @@ def load_match_data(project_dir, match_number):
                 correct_rate = None
                 lead_errors = 0
 
+                lead_total = 0
                 if has_new_cols:
                     try:
                         declarer_count = int(ws.cell(r, col_declarer).value or 0)
@@ -232,6 +235,11 @@ def load_match_data(project_dir, match_number):
                         lead_errors = int(ws.cell(r, col_lead).value or 0)
                     except (ValueError, TypeError):
                         lead_errors = 0
+                    if col_lead_total is not None:
+                        try:
+                            lead_total = int(ws.cell(r, col_lead_total).value or 0)
+                        except (ValueError, TypeError):
+                            lead_total = 0
                 else:
                     try:
                         raw_rate = ws.cell(r, col_rate).value
@@ -255,6 +263,7 @@ def load_match_data(project_dir, match_number):
                     'contract_ok_count': contract_ok_count,
                     'correct_rate': correct_rate,
                     'lead_errors': lead_errors,
+                    'lead_total': lead_total,
                 })
                 tn += 1
 

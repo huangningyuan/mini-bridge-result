@@ -3368,6 +3368,7 @@ class MatchEditorWindow(tk.Toplevel):
 
         board_sums = self._compute_board_sums()
         lead_errors_per_table = {tn: {'N': 0, 'S': 0, 'E': 0, 'W': 0} for tn in range(1, self.tables_count + 1)}
+        lead_total_per_table = {tn: {'N': 0, 'S': 0, 'E': 0, 'W': 0} for tn in range(1, self.tables_count + 1)}
         bad_hand_adj = {tn: [0, 0] for tn in range(1, self.tables_count + 1)}
         contract_bonus_adj = {tn: [0, 0] for tn in range(1, self.tables_count + 1)}
         manual_penalty_adj = self._parse_manual_penalties()
@@ -3380,12 +3381,15 @@ class MatchEditorWindow(tk.Toplevel):
                 if row.get('skip'):
                     continue
                 lok = row.get('lead_ok')
+                ci = row.get('contract_input', '')
+                decl = ci[0] if ci and ci[0] in 'NESW' else ''
+                if decl:
+                    from .pbn_reader import lead_seat
+                    lead_pos = lead_seat(decl)
+                    if track_lead and lok in ('ok', 'err'):
+                        lead_total_per_table[tn][lead_pos] += 1
                 if track_lead and lok == 'err':
-                    ci = row.get('contract_input', '')
-                    decl = ci[0] if ci and ci[0] in 'NESW' else ''
                     if decl:
-                        from .pbn_reader import lead_seat
-                        lead_pos = lead_seat(decl)
                         lead_errors_per_table[tn][lead_pos] += 1
                 elif lok == 'bad_hand':
                     bad_hand_adj[tn][0] -= 1
@@ -3527,7 +3531,7 @@ class MatchEditorWindow(tk.Toplevel):
             ns_final = ns_imp_sum + total_ns_adj - ns_lead_total
             ew_final = ew_imp_sum + total_ew_adj - ew_lead_total
 
-            settle_boards = completed
+            settle_boards = table_info.get('settle_boards', completed) if table_info.get('_settle_manual') else completed
             table_info['settle_boards'] = settle_boards
 
             is_three = sum(1 for k in ('north', 'south', 'east', 'west') if str(table_info.get(k, '') or '').strip()) == 3
@@ -3580,6 +3584,7 @@ class MatchEditorWindow(tk.Toplevel):
         grade_ws.cell(header_offset, 5, '定约正确率')
         if track_lead:
             grade_ws.cell(header_offset, 6, '首引错误数')
+            grade_ws.cell(header_offset, 7, '首引总次数')
 
         positions = ['N', 'S', 'E', 'W']
         for p_idx, pos in enumerate(positions):
@@ -3601,6 +3606,7 @@ class MatchEditorWindow(tk.Toplevel):
                 declarer_count = ''
                 contract_ok_count = ''
                 lead_err = ''
+                lead_total = ''
 
                 if not is_three_save:
                     declarer_count = 0
@@ -3617,6 +3623,7 @@ class MatchEditorWindow(tk.Toplevel):
                                 contract_ok_count += 1
                     if track_lead:
                         lead_err = lead_errors_per_table.get(tn, {}).get(pos, 0) or 0
+                        lead_total = lead_total_per_table.get(tn, {}).get(pos, 0) or 0
 
                 elif has_rot_save:
                     from .rotation import simulate_rotation
@@ -3630,6 +3637,7 @@ class MatchEditorWindow(tk.Toplevel):
                     declarer_count = 0
                     contract_ok_count = 0
                     lead_err = 0 if track_lead else ''
+                    lead_total = 0 if track_lead else ''
                     for entry in rot_save:
                         bn = entry['board']
                         if bn < 1 or bn > self.boards_count:
@@ -3644,10 +3652,13 @@ class MatchEditorWindow(tk.Toplevel):
                             declarer_count += 1
                             if row.get('contract_correct') in ('正确', 1):
                                 contract_ok_count += 1
-                        if track_lead and lok == 'err':
+                        if track_lead:
                             lp = lead_seat(decl_seat) if decl_seat else ''
                             if lp and entry.get(lp) == name:
-                                lead_err += 1
+                                if lok == 'err':
+                                    lead_err += 1
+                                if lok in ('ok', 'err'):
+                                    lead_total += 1
 
                 else:
                     manual = table_info.get('_manual_pstats', {})
@@ -3655,6 +3666,7 @@ class MatchEditorWindow(tk.Toplevel):
                         declarer_count = manual[name].get('declarer', '')
                         contract_ok_count = manual[name].get('contract_ok', '')
                         lead_err = manual[name].get('lead_err', '')
+                        lead_total = manual[name].get('lead_total', '')
 
                 correct_rate = None
                 if isinstance(declarer_count, int) and isinstance(contract_ok_count, int) and declarer_count > 0:
@@ -3670,6 +3682,7 @@ class MatchEditorWindow(tk.Toplevel):
                     grade_ws.cell(r, 5, '')
                 if track_lead:
                     grade_ws.cell(r, 6, lead_err if lead_err != '' else None)
+                    grade_ws.cell(r, 7, lead_total if lead_total != '' else None)
 
         bonus_row = grade_ws.max_row + 2
         grade_ws.cell(bonus_row, 1, '定约正确加分: %d' % bonus)

@@ -13,14 +13,14 @@ def _char_width(c):
     return 1.0
 
 
-def _estimate_col_width(ws, col, header_width=0, min_width=0, max_width=None):
+def _estimate_col_width(ws, col, header_width=0, min_width=0, max_width=None, scale=1.0):
     max_w = header_width
     for r in range(1, ws.max_row + 1):
         v = ws.cell(r, col).value
         if v is None:
             continue
         s = str(v)
-        w = sum(_char_width(c) for c in s) + 2.0
+        w = sum(_char_width(c) for c in s) * scale + 2.0
         if w > max_w:
             max_w = w
     if min_width and max_w < min_width:
@@ -125,19 +125,21 @@ def apply_summary_format(ws, sheet_name):
             b_border = thick if cell.row == (last_row or ws.max_row) else thin
             cell.border = Border(left=l_border, right=r_border, top=t_border, bottom=b_border)
 
+    scale = size / 11.0
+
     if sheet_name in ('课后练习', '课后练习完成'):
-        c1_width = _estimate_col_width(ws, 1, header_width=6.0, min_width=8.0, max_width=20.0)
+        c1_width = _estimate_col_width(ws, 1, header_width=6.0 * scale, min_width=8.0 * scale, max_width=20.0 * scale, scale=scale)
         ws.column_dimensions['A'].width = c1_width
         c2_hdr = 6.0 if sheet_name == '课后练习' else 8.0
-        c2_width = _estimate_col_width(ws, 2, header_width=c2_hdr, min_width=6.0, max_width=12.0)
+        c2_width = _estimate_col_width(ws, 2, header_width=c2_hdr * scale, min_width=6.0 * scale, max_width=12.0 * scale, scale=scale)
         ws.column_dimensions['B'].width = c2_width
         for c in range(3, (last_col or ws.max_column) + 1):
             letter = get_column_letter(c)
-            ws.column_dimensions[letter].width = 6.5
+            ws.column_dimensions[letter].width = 6.5 * scale
     else:
         for c in range(1, (last_col or ws.max_column) + 1):
             letter = get_column_letter(c)
-            w = _estimate_col_width(ws, c, header_width=6.0, min_width=6.0, max_width=25.0)
+            w = _estimate_col_width(ws, c, header_width=6.0 * scale, min_width=6.0 * scale, max_width=25.0 * scale, scale=scale)
             ws.column_dimensions[letter].width = w
 
 DIRS = ['N', 'E', 'S', 'W']

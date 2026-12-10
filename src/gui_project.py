@@ -504,21 +504,21 @@ class ProjectWindow(tk.Toplevel):
         col_ids = ['name', 'total'] + ['m%d' % mn for mn, _ in match_cols_info]
         self.lead_tree['columns'] = col_ids
         self.lead_tree.heading('name', text='姓名')
-        self.lead_tree.heading('total', text='总次数')
+        self.lead_tree.heading('total', text='总错误数')
         self.lead_tree.column('name', width=90, anchor='center')
-        self.lead_tree.column('total', width=70, anchor='center')
+        self.lead_tree.column('total', width=75, anchor='center')
         for mn, _ in match_cols_info:
             self.lead_tree.heading('m%d' % mn, text=str(mn))
             self.lead_tree.column('m%d' % mn, width=55, anchor='center')
 
         rows = []
-        summary_row_vals = None
+        summary_rows = []
         for r in range(2, ws.max_row + 1):
             name = ws.cell(r, 1).value
             if not name:
                 continue
-            if isinstance(name, str) and name.strip() in ('总计', '平均'):
-                summary_row_vals = [ws.cell(r, c).value for c in range(1, ws.max_column + 1)]
+            if isinstance(name, str) and name.strip() in ('总计', '平均', '总首引次数'):
+                summary_rows.append([ws.cell(r, c).value for c in range(1, ws.max_column + 1)])
                 continue
             total = ws.cell(r, 2).value
             try:
@@ -540,9 +540,9 @@ class ProjectWindow(tk.Toplevel):
             tag = 'odd' if i % 2 == 1 else 'even'
             self.lead_tree.insert('', 'end', values=vals, tags=(tag,))
 
-        if summary_row_vals:
-            vals = (summary_row_vals[0],)
-            for v in summary_row_vals[1:]:
+        for sr in summary_rows:
+            vals = (sr[0],)
+            for v in sr[1:]:
                 if v is None:
                     vals += ('',)
                 elif isinstance(v, float):

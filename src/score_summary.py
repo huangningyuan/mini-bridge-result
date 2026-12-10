@@ -86,7 +86,7 @@ def clear_match_from_summary(project_dir, match_num):
     if cleared:
         _recompute_table_play_after_clear(wb, match_num)
         _recompute_contract_rate_after_clear(wb, match_num)
-        _recompute_lead_errors_after_clear(wb, match_num)
+        _recompute_lead_errors_after_clear(wb, match_num, project_dir)
         for name in ('课堂打牌', '定约选择', '首引'):
             if name in wb.sheetnames:
                 apply_summary_format(wb[name], name)
@@ -211,7 +211,7 @@ def _recompute_contract_rate_after_clear(wb, cleared_num):
     ws.cell(total_r, name_col, '平均')
 
 
-def _recompute_lead_errors_after_clear(wb, cleared_num):
+def _recompute_lead_errors_after_clear(wb, cleared_num, project_dir=None):
     if '首引' not in wb.sheetnames:
         return
     ws = wb['首引']
@@ -219,14 +219,20 @@ def _recompute_lead_errors_after_clear(wb, cleared_num):
     total_col = 2
     header_row = 1
 
+    all_data = {}
+    if project_dir is not None:
+        try:
+            all_data = _collect_all_match_data(project_dir)
+        except Exception:
+            all_data = {}
+
     match_cols = []
     for c in range(1, ws.max_column + 1):
         h = ws.cell(header_row, c).value
         if h is not None:
             try:
                 n = int(h)
-                if n != cleared_num:
-                    match_cols.append((n, c))
+                match_cols.append((n, c))
             except (ValueError, TypeError):
                 pass
     match_cols.sort(key=lambda x: x[0])
@@ -250,19 +256,42 @@ def _recompute_lead_errors_after_clear(wb, cleared_num):
     _sort_data_rows(ws, header_row, student_end, total_col, reverse=True)
 
     total_r = student_end + 1
-    for _, col in match_cols:
-        s = 0
-        has = False
+    lead_total_r = student_end + 2
+    for mn, col in match_cols:
+        s_err = 0
+        err_has = False
         for r in range(header_row + 1, student_end + 1):
             v = ws.cell(r, col).value
             if v is not None and v != '':
                 try:
-                    s += int(v)
-                    has = True
+                    s_err += int(v)
+                    err_has = True
                 except (ValueError, TypeError):
                     pass
-        ws.cell(total_r, col).value = s if has else None
+        ws.cell(total_r, col).value = s_err if err_has else None
+
+        s_lead = 0
+        lead_has = False
+        data_mn = all_data.get(mn, {})
+        vt = {
+            t['table_num'] for t in data_mn.get('tables', [])
+            if t.get('table_num') is not None and is_valid_three_table(t)
+        }
+        for p in data_mn.get('personal_stats', []):
+            tn = p.get('table_num')
+            if tn is not None and tn not in vt:
+                continue
+            tv = p.get('lead_total')
+            if tv is not None:
+                try:
+                    s_lead += int(tv)
+                    lead_has = True
+                except (ValueError, TypeError):
+                    pass
+        ws.cell(lead_total_r, col).value = s_lead if lead_has else None
+
     ws.cell(total_r, name_col, '总计')
+    ws.cell(lead_total_r, name_col, '总首引次数')
 
 
 def sync_score_summary(project_dir, match_num=None):
@@ -320,6 +349,11 @@ def sync_score_summary(project_dir, match_num=None):
             ws = wb['首引']
             _prune_extra_match_cols(ws, all_nums)
             apply_summary_format(ws, '首引')
+    else:
+        for name in ['课堂打牌', '定约选择']:
+            apply_summary_format(wb[name], name)
+        if need_lead_sheet and '首引' in wb.sheetnames:
+            apply_summary_format(wb['首引'], '首引')
 
     _recompute_homework_totals(wb, project_dir)
 
@@ -895,7 +929,7 @@ def _write_homework_completion(wb, hw_num, students, total_boards):
         ws.cell(finish_row, c, completion_count.get(col_num, 0))
 
 
-_RESERVED_LABELS = {'平均', '总计', '完成人数'}
+_RESERVED_LABELS = {'平均', '总计', '完成人数', '总首引次数'}
 
 
 def _find_student_end_row(ws, name_col=1):
@@ -922,7 +956,7 @@ def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
     p2_col = 3
     avg_col = 4
 
-    match_col_map = _ensure_match_columns(ws, all_nums, header_row)
+    match_col_map = _ensure_match_columns(ws, write_nums, header_row)
 
     pairs = {}
     user_excluded = set()
@@ -1006,7 +1040,7 @@ def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
     avg_col = 2
     header_row = 1
 
-    match_col_map = _ensure_match_columns(ws, all_nums, header_row)
+    match_col_map = _ensure_match_columns(ws, write_nums, header_row)
 
     students = {}
     for r in range(2, ws.max_row + 1):
@@ -1052,9 +1086,6 @@ def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
             col = match_col_map[mn]
             ws.cell(r, col).value = rates_map.get(mn)
 
-        if is_single:
-            continue
-
         vals = []
         for mn in all_nums:
             col = match_col_map.get(mn)
@@ -1069,12 +1100,12 @@ def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
         avg_val = round(sum(vals) / len(vals), 2) if vals else None
         ws.cell(r, avg_col).value = avg_val
 
-    if is_single:
-        return
-
     _remove_reserved_rows(ws, name_col)
     student_max_row = _find_student_end_row(ws, name_col)
-    _sort_data_rows(ws, header_row, student_max_row, avg_col, reverse=True)
+
+    if not is_single:
+        _sort_data_rows(ws, header_row, student_max_row, avg_col, reverse=True)
+        student_max_row = _find_student_end_row(ws, name_col)
 
     total_r = student_max_row + 1
     for mn in all_nums:
@@ -1100,7 +1131,10 @@ def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
     total_col = 2
     header_row = 1
 
-    match_col_map = _ensure_match_columns(ws, all_nums, header_row)
+    ws.cell(header_row, name_col, '姓名')
+    ws.cell(header_row, total_col, '总错误数')
+
+    match_col_map = _ensure_match_columns(ws, write_nums, header_row)
 
     students = {}
     for r in range(2, ws.max_row + 1):
@@ -1146,9 +1180,6 @@ def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
             col = match_col_map[mn]
             ws.cell(r, col).value = errors_map.get(mn)
 
-        if is_single:
-            continue
-
         total_val = 0
         has_any = False
         for mn in all_nums:
@@ -1164,30 +1195,54 @@ def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
                     pass
         ws.cell(r, total_col).value = total_val if has_any else None
 
-    if is_single:
-        return
-
     _remove_reserved_rows(ws, name_col)
     student_max_row = _find_student_end_row(ws, name_col)
-    _sort_data_rows(ws, header_row, student_max_row, total_col, reverse=True)
+
+    if not is_single:
+        _sort_data_rows(ws, header_row, student_max_row, total_col, reverse=True)
+        student_max_row = _find_student_end_row(ws, name_col)
 
     total_r = student_max_row + 1
+    lead_total_r = student_max_row + 2
+
     for mn in all_nums:
         col = match_col_map.get(mn)
         if col is None:
             continue
-        s = 0
-        has = False
+        s_err = 0
+        err_has = False
         for r in range(header_row + 1, student_max_row + 1):
             v = ws.cell(r, col).value
             if v is not None and v != '':
                 try:
-                    s += int(v)
-                    has = True
+                    s_err += int(v)
+                    err_has = True
                 except (ValueError, TypeError):
                     pass
-        ws.cell(total_r, col).value = s if has else None
+        ws.cell(total_r, col).value = s_err if err_has else None
+
+        s_lead = 0
+        lead_has = False
+        data_mn = all_data.get(mn, {})
+        vt = {
+            t['table_num'] for t in data_mn.get('tables', [])
+            if t.get('table_num') is not None and is_valid_three_table(t)
+        }
+        for p in data_mn.get('personal_stats', []):
+            tn = p.get('table_num')
+            if tn is not None and tn not in vt:
+                continue
+            tv = p.get('lead_total')
+            if tv is not None:
+                try:
+                    s_lead += int(tv)
+                    lead_has = True
+                except (ValueError, TypeError):
+                    pass
+        ws.cell(lead_total_r, col).value = s_lead if lead_has else None
+
     ws.cell(total_r, name_col, '总计')
+    ws.cell(lead_total_r, name_col, '总首引次数')
 
 
 def _recompute_homework_totals(wb, project_dir):
