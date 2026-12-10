@@ -266,17 +266,32 @@ def parse_result_string(s):
         return None
     s = s.strip().upper()
     m = re.match(r'^([NESW])([1-7])([CDHNS]T?)([-+=])(\d*)$', s)
-    if not m:
-        return None
-    declarer, level, suit, sign, tricks = m.groups()
-    tricks = int(tricks) if tricks else 0
-    if suit == 'T':
-        suit = 'NT'
-    return {
-        'declarer': declarer,
-        'level': int(level),
-        'suit': suit,
-        'sign': sign,
-        'tricks': tricks,
-        'pure_contract': declarer + level + suit,
-    }
+    if m:
+        declarer, level, suit, sign, tricks = m.groups()
+        tricks = int(tricks) if tricks else 0
+        if suit == 'T':
+            suit = 'NT'
+        return {
+            'declarer': declarer,
+            'level': int(level),
+            'suit': suit,
+            'sign': sign,
+            'tricks': tricks,
+            'pure_contract': declarer + level + suit,
+            'has_result': True,
+        }
+    m2 = re.match(r'^([NESW])([1-7])([CDHNS]T?)$', s)
+    if m2:
+        declarer, level, suit = m2.groups()
+        if suit == 'T':
+            suit = 'NT'
+        return {
+            'declarer': declarer,
+            'level': int(level),
+            'suit': suit,
+            'sign': None,
+            'tricks': None,
+            'pure_contract': declarer + level + suit,
+            'has_result': False,
+        }
+    return None
