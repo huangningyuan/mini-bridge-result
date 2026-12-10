@@ -1042,6 +1042,8 @@ def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
     avg_col = 2
     header_row = 1
 
+    ws.cell(header_row, name_col, '定约')
+
     match_col_map = _ensure_match_columns(ws, write_nums, header_row)
 
     students = {}
@@ -1157,7 +1159,7 @@ def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
     total_col = 2
     header_row = 1
 
-    ws.cell(header_row, name_col, '姓名')
+    ws.cell(header_row, name_col, '首引')
     ws.cell(header_row, total_col, '总错误数')
 
     match_col_map = _ensure_match_columns(ws, write_nums, header_row)
