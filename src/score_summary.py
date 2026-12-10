@@ -273,6 +273,7 @@ def _recompute_lead_errors_after_clear(wb, cleared_num, project_dir=None):
         s_lead = 0
         lead_has = False
         data_mn = all_data.get(mn, {})
+        real_totals = _compute_lead_totals(data_mn)
         vt = {
             t['table_num'] for t in data_mn.get('tables', [])
             if t.get('table_num') is not None and is_valid_three_table(t)
@@ -281,7 +282,8 @@ def _recompute_lead_errors_after_clear(wb, cleared_num, project_dir=None):
             tn = p.get('table_num')
             if tn is not None and tn not in vt:
                 continue
-            tv = p.get('lead_total')
+            name = str(p.get('name', '')).strip()
+            tv = real_totals.get(name)
             if tv is not None:
                 try:
                     s_lead += int(tv)
@@ -1125,6 +1127,31 @@ def _sync_contract_rate(wb, all_data, all_nums, write_nums, is_single):
     ws.cell(total_r, name_col, '平均')
 
 
+def _compute_lead_totals(match_data):
+    """从 boards 真实统计每个学生的首引次数（lead_ok != 'bad_hand'，含 None 视为正确）"""
+    from collections import defaultdict
+    totals = defaultdict(int)
+    seq = ['N', 'E', 'S', 'W']
+    tables_by_num = {t['table_num']: t for t in match_data.get('tables', [])}
+
+    for bnum, board in match_data.get('boards', {}).items():
+        lead_seat = seq[(bnum - 1) % 4]
+        for tnum, tr in board.get('table_rows', {}).items():
+            if tr.get('skip'):
+                continue
+            if tr.get('lead_ok') == 'bad_hand':
+                continue
+            t_info = tables_by_num.get(tnum)
+            if not t_info:
+                continue
+            seat_map = {'N': t_info.get('north'), 'S': t_info.get('south'),
+                        'E': t_info.get('east'), 'W': t_info.get('west')}
+            name = seat_map.get(lead_seat)
+            if name:
+                totals[str(name).strip()] += 1
+    return dict(totals)
+
+
 def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
     ws = wb['首引']
     name_col = 1
@@ -1159,26 +1186,37 @@ def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
                 students[name] = new_r
 
     student_errors = {}
+    student_lead_total = {}
     for mn in write_nums:
         data = all_data[mn]
         valid_tables = {
             t['table_num'] for t in data['tables']
             if t.get('table_num') is not None and is_valid_three_table(t)
         }
+        real_totals = _compute_lead_totals(data)
         for p in data['personal_stats']:
             tn = p.get('table_num')
             if tn is not None and tn not in valid_tables:
                 continue
             name = str(p.get('name', '')).strip()
             err = p.get('lead_errors')
-            if name and name in students and err is not None:
-                student_errors.setdefault(name, {})[mn] = err
+            if name and name in students:
+                if err is not None:
+                    student_errors.setdefault(name, {})[mn] = err
+                lt = real_totals.get(name)
+                if lt is not None:
+                    student_lead_total.setdefault(name, {})[mn] = lt
 
     for name, r in students.items():
         errors_map = student_errors.get(name, {})
+        lead_map = student_lead_total.get(name, {})
         for mn in write_nums:
             col = match_col_map[mn]
-            ws.cell(r, col).value = errors_map.get(mn)
+            lt = lead_map.get(mn)
+            if lt is not None and lt == 0:
+                ws.cell(r, col).value = None
+            else:
+                ws.cell(r, col).value = errors_map.get(mn)
 
         total_val = 0
         has_any = False
@@ -1224,6 +1262,7 @@ def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
         s_lead = 0
         lead_has = False
         data_mn = all_data.get(mn, {})
+        real_totals = _compute_lead_totals(data_mn)
         vt = {
             t['table_num'] for t in data_mn.get('tables', [])
             if t.get('table_num') is not None and is_valid_three_table(t)
@@ -1232,7 +1271,8 @@ def _sync_lead_errors(wb, all_data, all_nums, write_nums, is_single):
             tn = p.get('table_num')
             if tn is not None and tn not in vt:
                 continue
-            tv = p.get('lead_total')
+            name = str(p.get('name', '')).strip()
+            tv = real_totals.get(name)
             if tv is not None:
                 try:
                     s_lead += int(tv)
