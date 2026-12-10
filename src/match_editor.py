@@ -117,7 +117,6 @@ class MatchEditorWindow(tk.Toplevel):
     def _auto_detect_bad_hand(self):
         from .pbn_reader import is_lead_out_of_hand
         changed = set()
-        existing = set(p for p in self.data.get('penalties', []) if '首引牌张不在首攻人手中' in p)
         for bn in range(1, self.boards_count + 1):
             board_info = self.data['boards'].get(bn, {})
             pbn_board = self.pbn_boards.get(bn)
@@ -128,20 +127,22 @@ class MatchEditorWindow(tk.Toplevel):
                 if row.get('skip'):
                     continue
                 lok = row.get('lead_ok')
-                if lok == 'bad_hand':
-                    continue
                 lead = row.get('lead', '') or ''
                 ci = row.get('contract_input', '') or ''
                 decl = ci[0] if ci and ci[0] in 'NESW' else ''
                 if not decl or not lead:
                     continue
+                penalty_line = '第%d桌第%d副首引牌张不在首攻人手中，NS-1 EW-1' % (tn, bn)
+                if lok == 'bad_hand':
+                    if penalty_line not in self.data['penalties']:
+                        self.data['penalties'].append(penalty_line)
+                        changed.add((bn, tn))
+                    continue
                 if is_lead_out_of_hand(pbn_board, decl, lead):
                     row['lead_ok'] = 'bad_hand'
                     changed.add((bn, tn))
-                    penalty_line = '第%d桌第%d副首引牌张不在首攻人手中，NS-1 EW-1' % (tn, bn)
-                    if penalty_line not in existing:
-                        self.data.setdefault('penalties', []).append(penalty_line)
-                        existing.add(penalty_line)
+                    if penalty_line not in self.data['penalties']:
+                        self.data['penalties'].append(penalty_line)
         if changed:
             print('[自动检测] 发现 %d 处首引牌张不在首攻人手中，已标记为手外' % len(changed))
             for bn, tn in changed:
@@ -525,15 +526,12 @@ class MatchEditorWindow(tk.Toplevel):
             return
 
         from .opening_lead import check_lead, load_rules_from_config
+        from .contract import parse_declarer_result
         load_rules_from_config(self.cfg)
-        suit_char = None
-        if len(ci) >= 2:
-            if ci.endswith('NT'):
-                suit_char = 'NT'
-            else:
-                tail = ci[-1]
-                if tail in 'CDHS':
-                    suit_char = tail
+        try:
+            _d, _l, suit_char, _t = parse_declarer_result(ci)
+        except Exception:
+            suit_char = None
         if not suit_char:
             return
 
@@ -1982,7 +1980,7 @@ class MatchEditorWindow(tk.Toplevel):
 
         cols = ('table', 'N', 'S', 'E', 'W', 'NS_IMP', 'EW_IMP', 'NS_adj', 'EW_adj',
                 'NS_VP', 'EW_VP', 'done', 'settle')
-        t = ttk.Treeview(top_frame, columns=cols, show='headings', height=12)
+        t = ttk.Treeview(top_frame, columns=cols, show='headings', height=5)
         for c, h, w in [
             ('table', '桌号', 45), ('N', '北', 70), ('S', '南', 70), ('E', '东', 70), ('W', '西', 70),
             ('NS_IMP', '南北IMP', 70), ('EW_IMP', '东西IMP', 70),
@@ -1993,35 +1991,42 @@ class MatchEditorWindow(tk.Toplevel):
             t.heading(c, text=h)
             t.column(c, width=w, anchor='center')
         t.tag_configure('odd', background='#f5f5f5')
-        t.pack(fill='both', expand=True)
+        vsb1 = ttk.Scrollbar(top_frame, orient='vertical', command=t.yview)
+        t.configure(yscrollcommand=vsb1.set)
+        t.pack(side='left', fill='both', expand=True)
+        vsb1.pack(side='right', fill='y')
         t.bind('<Double-1>', self._on_grade_tree_double)
         self._grade_tree = t
         self._grade_edit_entry = None
 
         penalty_frame = ttk.LabelFrame(frame, text='手动处罚（每行一条，格式：桌号  内容  NS调整分  EW调整分）', padding=5)
-        penalty_frame.pack(fill='x', pady=5)
+        penalty_frame.pack(fill='both', expand=True, pady=5)
         pcols = ('table', 'desc', 'ns', 'ew')
-        pt = ttk.Treeview(penalty_frame, columns=pcols, show='headings', height=4)
+        pbtn_frame = ttk.Frame(penalty_frame)
+        pbtn_frame.pack(fill='y', side='left', padx=(0, 8))
+        ttk.Button(pbtn_frame, text='添加行', command=self._add_penalty_row).pack(fill='x')
+        ttk.Button(pbtn_frame, text='删除选中', command=self._del_penalty_row).pack(fill='x', pady=(5, 0))
+        pt_wrap = ttk.Frame(penalty_frame)
+        pt_wrap.pack(side='left', fill='both', expand=True)
+        pt = ttk.Treeview(pt_wrap, columns=pcols, show='headings', height=4)
         for c, h, w in [
             ('table', '桌号', 55), ('desc', '处罚内容', 280),
             ('ns', 'NS调整分', 75), ('ew', 'EW调整分', 75),
         ]:
             pt.heading(c, text=h)
             pt.column(c, width=w, anchor='center')
-        pt.pack(side='left', fill='x', expand=True)
         pt.bind('<Double-1>', lambda e: self._edit_penalty_cell(e))
         self._penalty_tree = pt
-        pbtn_frame = ttk.Frame(penalty_frame)
-        pbtn_frame.pack(fill='y', side='left', padx=(8, 0))
-        ttk.Button(pbtn_frame, text='添加行', command=self._add_penalty_row).pack(fill='x')
-        ttk.Button(pbtn_frame, text='删除选中', command=self._del_penalty_row).pack(fill='x', pady=(5, 0))
-        ttk.Button(pbtn_frame, text='应用处罚', command=self._apply_penalties).pack(fill='x', pady=(10, 0))
+        vsb_p = ttk.Scrollbar(pt_wrap, orient='vertical', command=pt.yview)
+        pt.configure(yscrollcommand=vsb_p.set)
+        pt.pack(side='left', fill='both', expand=True)
+        vsb_p.pack(side='right', fill='y')
 
         bot_frame = ttk.LabelFrame(frame, text='个人统计', padding=6)
         bot_frame.pack(fill='both', expand=True, pady=(5, 0))
 
         pcols2 = ('pos', 'name', 'declarer', 'contract_ok', 'correct_rate', 'lead_err')
-        pt2 = ttk.Treeview(bot_frame, columns=pcols2, show='headings', height=10)
+        pt2 = ttk.Treeview(bot_frame, columns=pcols2, show='headings', height=8)
         for c, h, w in [
             ('pos', '方位', 50), ('name', '姓名', 100),
             ('declarer', '做庄数', 65), ('contract_ok', '定约正确数', 80),
@@ -2030,7 +2035,10 @@ class MatchEditorWindow(tk.Toplevel):
             pt2.heading(c, text=h)
             pt2.column(c, width=w, anchor='center')
         pt2.tag_configure('odd', background='#f5f5f5')
-        pt2.pack(fill='both', expand=True)
+        vsb2 = ttk.Scrollbar(bot_frame, orient='vertical', command=pt2.yview)
+        pt2.configure(yscrollcommand=vsb2.set)
+        pt2.pack(side='left', fill='both', expand=True)
+        vsb2.pack(side='right', fill='y')
         self._grade_pstats_tree = pt2
         self._grade_pstats_tree.bind('<Double-1>', self._on_pstats_double)
 
@@ -2062,6 +2070,7 @@ class MatchEditorWindow(tk.Toplevel):
                     ci = row.get('contract_input', '')
                     decl = ci[0] if ci and ci[0] in 'NESW' else ''
                     if decl:
+                        from .pbn_reader import lead_seat
                         lead_pos = lead_seat(decl)
                         lead_errors_per_table[tn][lead_pos] += 1
                 elif lok == 'bad_hand':
@@ -2522,11 +2531,13 @@ class MatchEditorWindow(tk.Toplevel):
 
     def _add_penalty_row(self):
         self._penalty_tree.insert('', 'end', values=('', '', '', ''))
+        self._apply_penalties()
 
     def _del_penalty_row(self):
         sel = self._penalty_tree.selection()
         for s in sel:
             self._penalty_tree.delete(s)
+        self._apply_penalties()
 
     def _edit_penalty_cell(self, event):
         region = self._penalty_tree.identify('region', event.x, event.y)
@@ -2548,6 +2559,7 @@ class MatchEditorWindow(tk.Toplevel):
         def on_confirm(_e=None):
             self._penalty_tree.set(row_id, col_name, entry.get())
             entry.destroy()
+            self._apply_penalties()
 
         def on_cancel(_e=None):
             entry.destroy()
@@ -3338,6 +3350,7 @@ class MatchEditorWindow(tk.Toplevel):
                     ci = row.get('contract_input', '')
                     decl = ci[0] if ci and ci[0] in 'NESW' else ''
                     if decl:
+                        from .pbn_reader import lead_seat
                         lead_pos = lead_seat(decl)
                         lead_errors_per_table[tn][lead_pos] += 1
                 elif lok == 'bad_hand':
