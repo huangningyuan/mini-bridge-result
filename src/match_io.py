@@ -167,8 +167,12 @@ def load_match_data(project_dir, match_number):
                     bm = re.match(r'^定约正确加分\s*[:：]\s*(-?\d+)', s)
                     if bm:
                         data['contract_correct_bonus'] = int(bm.group(1))
-                    elif s not in ('NS调整分', 'EW调整分', 'NSVP', 'EWVP'):
-                        data['penalties'].append(s)
+                    else:
+                        pm = re.match(r'^牌型表文件\s*[:：]\s*(.+)', s)
+                        if pm:
+                            data['pbn_path'] = pm.group(1).strip()
+                        elif s not in ('NS调整分', 'EW调整分', 'NSVP', 'EWVP'):
+                            data['penalties'].append(s)
 
     pstats_header = None
     for r in range(header_row + 1 if header_row else 1, ws.max_row + 1):

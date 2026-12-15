@@ -5,7 +5,7 @@ from tkinter import ttk, messagebox
 
 import openpyxl
 from openpyxl import load_workbook, Workbook
-from openpyxl.styles import Font, Alignment
+from openpyxl.styles import Font, Alignment, Border, Side
 
 from .formats import (
     BOARD_FONT_SIZE, GRADE_FONT_SIZE, BOARD_COL_WIDTHS, GRADE_COL_WIDTHS,
@@ -54,8 +54,15 @@ class MatchEditorWindow(tk.Toplevel):
             self.contract_correct_bonus = p.get_last_match_bonus(project_dir)
             self.data['contract_correct_bonus'] = self.contract_correct_bonus
         from . import pbn_reader as pbn
-        pbn_path = pbn.pbn_path_for_match(project_dir, match_number)
-        self.pbn_boards = pbn.parse_pbn_file(pbn_path) if pbn_path else {}
+        self.pbn_path = None
+        stored_pbn = self.data.get('pbn_path', '') if self.data else ''
+        if stored_pbn and os.path.isfile(stored_pbn):
+            self.pbn_path = stored_pbn
+        else:
+            auto = pbn.pbn_path_for_match(project_dir, match_number)
+            if auto:
+                self.pbn_path = auto
+        self.pbn_boards = pbn.parse_pbn_file(self.pbn_path) if self.pbn_path else {}
 
         for bn in range(1, self.boards_count + 1):
             board_data = self.data['boards'].setdefault(bn, {})
@@ -824,6 +831,12 @@ class MatchEditorWindow(tk.Toplevel):
     def _build_standard_tab(self):
         frame = ttk.Frame(self.notebook, padding=10)
         self.notebook.add(frame, text='标准结果')
+
+        pbn_row = ttk.Frame(frame)
+        pbn_row.pack(fill='x', pady=(0, 5))
+        ttk.Button(pbn_row, text='加载牌型表', command=self._manual_load_pbn).pack(side='left', padx=(0, 10))
+        self.pbn_status_label = ttk.Label(pbn_row, text=self._pbn_status_text(), foreground='gray')
+        self.pbn_status_label.pack(side='left')
 
         tip = ttk.Label(frame, text='每副牌录入一个或多个标准定约/结果（用逗号分隔多个），如: N4H+2 或 N4H+2, E4S=', foreground='gray')
         tip.pack(anchor='w', pady=(0, 5))
@@ -3569,7 +3582,7 @@ class MatchEditorWindow(tk.Toplevel):
             grade_ws.cell(r, 13, settle_val)
             grade_ws.cell(r, 14, table_info.get('start_board', '') or '')
 
-        penalty_row = self.tables_count + 3
+        penalty_row = self.tables_count + 2
         penalty_end = penalty_row
         for p in self.data.get('penalties', []):
             grade_ws.cell(penalty_end, 1, p)
@@ -3689,6 +3702,11 @@ class MatchEditorWindow(tk.Toplevel):
         grade_ws.cell(bonus_row, 1, '定约正确加分: %d' % bonus)
         grade_ws.merge_cells(start_row=bonus_row, start_column=1, end_row=bonus_row, end_column=12)
 
+        if self.pbn_path:
+            pbn_row = bonus_row + 1
+            grade_ws.cell(pbn_row, 1, '牌型表文件: %s' % self.pbn_path)
+            grade_ws.merge_cells(start_row=pbn_row, start_column=1, end_row=pbn_row, end_column=12)
+
         for letter, width in GRADE_COL_WIDTHS.items():
             grade_ws.column_dimensions[letter].width = width
         center = Alignment(horizontal='center', vertical='center')
@@ -3696,6 +3714,18 @@ class MatchEditorWindow(tk.Toplevel):
             for cell in row:
                 cell.alignment = center
                 cell.font = Font(size=GRADE_FONT_SIZE, name=cell.font.name or '等线', bold=cell.font.bold)
+
+        thin = Side(style='thin')
+        thin_border = Border(left=thin, right=thin, top=thin, bottom=thin)
+        main_table_end = self.tables_count + 1
+        for r in range(1, main_table_end + 1):
+            for c in range(1, 15):
+                grade_ws.cell(r, c).border = thin_border
+
+        pstats_end = header_offset + 1 + 4 * pstats_group_size
+        for r in range(header_offset, pstats_end):
+            for c in range(2, 8):
+                grade_ws.cell(r, c).border = thin_border
 
         match_path = self.data['path']
         try:
@@ -3735,6 +3765,42 @@ class MatchEditorWindow(tk.Toplevel):
             self.lift()
             self.focus_set()
 
+    def _pbn_status_text(self):
+        if not self.pbn_path:
+            return '（未加载牌型表）'
+        fname = os.path.basename(self.pbn_path)
+        count = len(self.pbn_boards)
+        return '当前: %s  (%d 副牌)' % (fname, count)
+
+    def _manual_load_pbn(self):
+        import tkinter.filedialog as _filedialog
+        import os as _os
+        initial_dir = _os.path.join(self.project_dir, '牌型表')
+        if not _os.path.isdir(initial_dir):
+            initial_dir = self.project_dir
+        pbn_path = _filedialog.askopenfilename(
+            title='选择 PBN 牌型文件',
+            initialdir=initial_dir,
+            filetypes=[('PBN 文件', '*.pbn'), ('所有文件', '*.*')]
+        )
+        if not pbn_path:
+            return
+        from . import pbn_reader as pbn
+        try:
+            new_boards = pbn.parse_pbn_file(pbn_path)
+        except Exception as e:
+            messagebox.showerror('加载失败', str(e))
+            return
+        if not new_boards:
+            messagebox.showwarning('文件为空', '该 PBN 文件没有有效的牌型数据。')
+            return
+        self.pbn_path = pbn_path
+        self.pbn_boards = new_boards
+        self.data['pbn_path'] = pbn_path
+        self.pbn_status_label.config(text=self._pbn_status_text())
+        self._auto_detect_bad_hand()
+        self._refresh_grade()
+
     def _gen_board_table(self):
         import os as _os
         import tkinter.filedialog as _filedialog
@@ -3744,12 +3810,17 @@ class MatchEditorWindow(tk.Toplevel):
         board_dir = _os.path.join(self.project_dir, '牌型表')
         _os.makedirs(board_dir, exist_ok=True)
 
-        default_pbn = _os.path.join(board_dir, '%d.pbn' % self.match_number)
-        if _os.path.isfile(default_pbn):
-            pbn_path = default_pbn
+        pbn_path = None
+        if self.pbn_path and _os.path.isfile(self.pbn_path):
+            pbn_path = self.pbn_path
         else:
+            auto = pbn.pbn_path_for_match(self.project_dir, self.match_number)
+            if auto:
+                pbn_path = auto
+
+        if not pbn_path:
             pbn_path = _filedialog.askopenfilename(
-                title='未找到 %d.pbn，请选择 PBN 文件' % self.match_number,
+                title='未找到 PBN 文件，请选择',
                 initialdir=board_dir,
                 filetypes=[('PBN 文件', '*.pbn'), ('所有文件', '*.*')]
             )
@@ -3793,8 +3864,10 @@ class MatchEditorWindow(tk.Toplevel):
 
         self.data = load_match_data(self.project_dir, self.match_number) or self.data
         self.boards_count = len(self.data['boards'])
+        self.pbn_path = pbn_path
         self.pbn_boards = pbn_boards
         self.count_labels['boards'].config(text='牌数: %d' % self.boards_count)
+        self.pbn_status_label.config(text=self._pbn_status_text())
 
         self._refresh_standard_tab()
         self._refresh_table_tabs()
