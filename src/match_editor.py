@@ -1557,9 +1557,10 @@ class MatchEditorWindow(tk.Toplevel):
         for cc in range(1, max_c + 1):
             seating_ws.column_dimensions[openpyxl.utils.get_column_letter(cc)].width = 15
 
-        out_dir = _os.path.join(self.project_dir, '座位表')
-        _os.makedirs(out_dir, exist_ok=True)
-        out_path = _os.path.join(out_dir, '%d座位表.xlsx' % self.match_number)
+        import tempfile as _tf
+        tmp = _tf.NamedTemporaryFile(suffix='.xlsx', delete=False)
+        out_path = tmp.name
+        tmp.close()
         seating_wb.save(out_path)
         seating_wb.close()
 
