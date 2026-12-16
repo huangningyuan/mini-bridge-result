@@ -987,7 +987,7 @@ def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
             user_excluded.add(key)
 
     pair_vps = {}
-    for mn in write_nums:
+    for mn in all_nums:
         data = all_data[mn]
         for t in data['tables']:
             if t.get('settle_boards', 0) <= 0:
