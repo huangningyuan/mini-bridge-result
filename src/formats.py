@@ -20,7 +20,7 @@ def _estimate_col_width(ws, col, header_width=0, min_width=0, max_width=None, sc
         if v is None:
             continue
         s = str(v)
-        w = sum(_char_width(c) for c in s) * scale + 2.0
+        w = sum(_char_width(c) for c in s) * scale * 1.25 + scale * 2.0
         if w > max_w:
             max_w = w
     if min_width and max_w < min_width:

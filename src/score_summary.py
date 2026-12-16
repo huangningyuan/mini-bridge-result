@@ -351,11 +351,17 @@ def sync_score_summary(project_dir, match_num=None):
             ws = wb['首引']
             _prune_extra_match_cols(ws, all_nums)
             apply_summary_format(ws, '首引')
+        for name in ['课后练习', '课后练习完成']:
+            if name in wb.sheetnames:
+                apply_summary_format(wb[name], name)
     else:
         for name in ['课堂打牌', '定约选择']:
             apply_summary_format(wb[name], name)
         if need_lead_sheet and '首引' in wb.sheetnames:
             apply_summary_format(wb['首引'], '首引')
+        for name in ['课后练习', '课后练习完成']:
+            if name in wb.sheetnames:
+                apply_summary_format(wb[name], name)
 
     _recompute_homework_totals(wb, project_dir)
 
@@ -565,10 +571,15 @@ def parse_homework_file(xls_path):
     if mode == 'competition':
         positive = [(s['result'], i) for i, s in enumerate(students) if s['result'] > 0]
         positive.sort(key=lambda x: x[0], reverse=True)
-        for rank, (_, idx) in enumerate(positive):
-            if rank == 0:
+        prev_score = None
+        rank_base = 0
+        for position, (score, idx) in enumerate(positive, start=1):
+            if score != prev_score:
+                rank_base = position
+                prev_score = score
+            if rank_base == 1:
                 students[idx]['points'] = 3
-            elif rank == 1:
+            elif rank_base == 2:
                 students[idx]['points'] = 2
             else:
                 students[idx]['points'] = 1
