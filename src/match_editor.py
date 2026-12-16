@@ -632,9 +632,12 @@ class MatchEditorWindow(tk.Toplevel):
 
         def on_pick(lok):
             self.data['boards'].setdefault(board_num, {}).setdefault('table_rows', {}).setdefault(tn, {})['lead_ok'] = lok
+            self._sync_penalties()
+            self._grade_manual_penalty_adj = self._parse_manual_penalties()
             self._refresh_board_tree_row(board_num, tn)
             if tn in self._table_trees:
                 self._refresh_table_tree_row(tn, board_num)
+            self._init_penalty_tree()
             self._refresh_grade()
 
         self._pending_lead_ok_after = self.after(250, lambda: self._show_lead_ok_menu(tree, row_id, col, on_pick))
@@ -655,9 +658,12 @@ class MatchEditorWindow(tk.Toplevel):
 
         def on_pick(lok):
             self.data['boards'].setdefault(bn, {}).setdefault('table_rows', {}).setdefault(table_num, {})['lead_ok'] = lok
+            self._sync_penalties()
+            self._grade_manual_penalty_adj = self._parse_manual_penalties()
             self._refresh_table_tree_row(table_num, bn)
             if bn in self._board_trees:
                 self._refresh_board_tree_row(bn, table_num)
+            self._init_penalty_tree()
             self._refresh_grade()
 
         self._pending_lead_ok_after = self.after(250, lambda: self._show_lead_ok_menu(tree, row_id, col, on_pick))
@@ -2599,12 +2605,34 @@ class MatchEditorWindow(tk.Toplevel):
 
     def _add_penalty_row(self):
         self._penalty_tree.insert('', 'end', values=('', '', '', ''))
-        self._apply_penalties()
 
     def _del_penalty_row(self):
         sel = self._penalty_tree.selection()
+        bad_hand_rows = []
         for s in sel:
+            vals = self._penalty_tree.item(s, 'values')
+            if vals and '首引牌张不在首攻人手中' in str(vals[1]):
+                bad_hand_rows.append(vals)
             self._penalty_tree.delete(s)
+        for vals in bad_hand_rows:
+            try:
+                tn = int(str(vals[0]).strip())
+            except (ValueError, IndexError):
+                continue
+            boards_m = re.search(r'第\s*(\S+?)\s*副', str(vals[1]))
+            target_boards = set()
+            if boards_m:
+                for b in boards_m.group(1).split('/'):
+                    try:
+                        target_boards.add(int(b))
+                    except ValueError:
+                        pass
+            for bn in range(1, self.boards_count + 1):
+                if target_boards and bn not in target_boards:
+                    continue
+                row = self.data['boards'].get(bn, {}).get('table_rows', {}).get(tn)
+                if row and row.get('lead_ok') == 'bad_hand':
+                    row['lead_ok'] = None
         self._apply_penalties()
 
     def _edit_penalty_cell(self, event):

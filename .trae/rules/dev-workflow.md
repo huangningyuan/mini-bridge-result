@@ -62,6 +62,15 @@
 - **如果不特殊说明，提交后一律 `git push` 推送远程**
 - commit message 要写清楚改了什么（不要写 "fix bug" 这种模糊描述）
 
+## 调试 GUI 程序时的终端阻塞规避
+
+**严禁**在 `python -c` 或脚本里启动带 `mainloop()` 的 Tk/Toplevel 窗口并让它在终端里运行——Trae 终端会被永久阻塞，只能手动杀进程。
+
+调试 GUI 用以下方式之一：
+- 只做 import / 语法检查：`python -c "from src.xxx import Yyy; print('OK')"`
+- 逻辑计算不涉及 mainloop 的：直接 `python -c "..."`
+- 真正需要看界面的：**让用户自己运行 exe 或 `python main.py`**，截图反馈
+
 ## 文件长度软限制
 
 单个 Python 源文件超过 **1000 行**时，视为触发软限制，必须在继续添加代码之前考虑拆分：

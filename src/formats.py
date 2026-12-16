@@ -13,14 +13,14 @@ def _char_width(c):
     return 1.0
 
 
-def _estimate_col_width(ws, col, header_width=0, min_width=0, max_width=None, scale=1.0):
+def _estimate_col_width(ws, col, header_width=0, min_width=0, max_width=None):
     max_w = header_width
     for r in range(1, ws.max_row + 1):
         v = ws.cell(r, col).value
         if v is None:
             continue
         s = str(v)
-        w = sum(_char_width(c) for c in s) * scale * 1.25 + scale * 2.0
+        w = sum(_char_width(c) for c in s) * 1.25 + 2.0
         if w > max_w:
             max_w = w
     if min_width and max_w < min_width:
@@ -128,18 +128,48 @@ def apply_summary_format(ws, sheet_name):
     scale = size / 11.0
 
     if sheet_name in ('课后练习', '课后练习完成'):
-        c1_width = _estimate_col_width(ws, 1, header_width=6.0 * scale, min_width=8.0 * scale, max_width=20.0 * scale, scale=scale)
+        c1_width = _estimate_col_width(ws, 1, header_width=6.0, min_width=8.0, max_width=20.0) * scale
         ws.column_dimensions['A'].width = c1_width
         c2_hdr = 6.0 if sheet_name == '课后练习' else 8.0
-        c2_width = _estimate_col_width(ws, 2, header_width=c2_hdr * scale, min_width=6.0 * scale, max_width=12.0 * scale, scale=scale)
+        c2_width = _estimate_col_width(ws, 2, header_width=c2_hdr, min_width=6.0, max_width=12.0) * scale
         ws.column_dimensions['B'].width = c2_width
         for c in range(3, (last_col or ws.max_column) + 1):
             letter = get_column_letter(c)
             ws.column_dimensions[letter].width = 6.5 * scale
+    elif sheet_name in ('课堂打牌', '定约选择'):
+        col_widths = []
+        for c in range(1, (last_col or ws.max_column) + 1):
+            w = _estimate_col_width(ws, c, header_width=6.0, min_width=5.5, max_width=30.0)
+            col_widths.append((c, w * scale))
+
+        MAX_TOTAL = 250.0 * scale
+        MIN_MATCH = 6.0 * scale
+
+        match_cols = [(c, w) for c, w in col_widths
+                      if ws.cell(1, c).value is not None
+                      and str(ws.cell(1, c).value).strip().isdigit()]
+        fixed_cols = [(c, w) for c, w in col_widths if c not in [mc for mc, _ in match_cols]]
+
+        total = sum(w for _, w in col_widths)
+        if total > MAX_TOTAL and match_cols:
+            total_fixed = sum(w for _, w in fixed_cols)
+            total_match_avail = MAX_TOTAL - total_fixed
+            n_match = len(match_cols)
+            if total_match_avail >= MIN_MATCH * n_match:
+                match_total_original = sum(w for _, w in match_cols)
+                ratio = total_match_avail / match_total_original
+                match_cols = [(c, max(MIN_MATCH, w * ratio)) for c, w in match_cols]
+            else:
+                per = max(MIN_MATCH, MAX_TOTAL / n_match)
+                match_cols = [(c, per) for c, _ in match_cols]
+            col_widths = fixed_cols + match_cols
+
+        for c, w in col_widths:
+            ws.column_dimensions[get_column_letter(c)].width = w
     else:
         for c in range(1, (last_col or ws.max_column) + 1):
             letter = get_column_letter(c)
-            w = _estimate_col_width(ws, c, header_width=6.0 * scale, min_width=6.0 * scale, max_width=25.0 * scale, scale=scale)
+            w = _estimate_col_width(ws, c, header_width=6.0, min_width=5.5, max_width=25.0) * scale
             ws.column_dimensions[letter].width = w
 
 DIRS = ['N', 'E', 'S', 'W']

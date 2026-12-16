@@ -114,6 +114,7 @@ def load_match_data(project_dir, match_number):
                     orig_ns_vp = None
                     orig_ew_vp = None
                     settle_boards = 0
+                    settle_boards_raw = None
                 else:
                     try:
                         orig_ns_vp = float(_cell_val(r, col_grade_ns_vp, 0) or 0)

@@ -90,87 +90,55 @@ class ProjectWindow(tk.Toplevel):
 
         self._refresh_all_tabs()
 
-    def _build_play_tab(self, parent):
-        frame = ttk.Frame(parent)
-        parent.add(frame, text='课堂打牌')
-
-        container = ttk.Frame(frame)
+    def _make_frozen_tree(self, parent, n_fixed_left=0, fixed_widths=None, tail_col=None, tail_width=60, height=20):
+        container = ttk.Frame(parent)
         container.pack(fill='both', expand=True)
 
         vsb = ttk.Scrollbar(container, orient='vertical')
         vsb.pack(side='right', fill='y')
 
-        self.play_tree = ttk.Treeview(container, show='headings', yscrollcommand=vsb.set, height=20)
-        vsb.config(command=self.play_tree.yview)
-        self.play_tree.pack(fill='both', expand=True)
-        self.play_tree.tag_configure('odd', background='#f5f5f5')
-        self.play_tree.tag_configure('summary', background='#e8e8e8', font=('等线', 10, 'bold'))
-        self.play_tree.bind('<ButtonRelease-1>', self._on_play_tree_click)
+        hsb = ttk.Scrollbar(container, orient='horizontal')
+        hsb.pack(side='bottom', fill='x')
 
+        tree = ttk.Treeview(container, show='headings', height=height,
+                            yscrollcommand=vsb.set, xscrollcommand=hsb.set)
+        vsb.config(command=tree.yview)
+        hsb.config(command=tree.xview)
+        tree.pack(fill='both', expand=True)
+        tree.tag_configure('odd', background='#f5f5f5')
+        tree.tag_configure('summary', background='#e8e8e8', font=('等线', 10, 'bold'))
+
+        return tree
+
+    def _make_simple_tree(self, parent, height=20):
+        return self._make_frozen_tree(parent, height=height)
+
+    def _build_play_tab(self, parent):
+        frame = ttk.Frame(parent)
+        parent.add(frame, text='课堂打牌')
+        self.play_tree = self._make_frozen_tree(frame, n_fixed_left=5)
+        self.play_tree.bind('<ButtonRelease-1>', self._on_play_tree_click)
         self.play_headers = []
 
     def _build_contract_tab(self, parent):
         frame = ttk.Frame(parent)
         parent.add(frame, text='定约选择')
-
-        container = ttk.Frame(frame)
-        container.pack(fill='both', expand=True)
-
-        vsb = ttk.Scrollbar(container, orient='vertical')
-        vsb.pack(side='right', fill='y')
-
-        self.contract_tree = ttk.Treeview(container, show='headings', yscrollcommand=vsb.set, height=20)
-        vsb.config(command=self.contract_tree.yview)
-        self.contract_tree.pack(fill='both', expand=True)
-        self.contract_tree.tag_configure('odd', background='#f5f5f5')
-        self.contract_tree.tag_configure('summary', background='#e8e8e8', font=('等线', 10, 'bold'))
+        self.contract_tree = self._make_frozen_tree(frame, n_fixed_left=2, tail_col=None)
 
     def _build_lead_tab(self, parent):
         frame = ttk.Frame(parent)
         parent.add(frame, text='首引')
-
-        container = ttk.Frame(frame)
-        container.pack(fill='both', expand=True)
-
-        vsb = ttk.Scrollbar(container, orient='vertical')
-        vsb.pack(side='right', fill='y')
-
-        self.lead_tree = ttk.Treeview(container, show='headings', yscrollcommand=vsb.set, height=20)
-        vsb.config(command=self.lead_tree.yview)
-        self.lead_tree.pack(fill='both', expand=True)
-        self.lead_tree.tag_configure('odd', background='#f5f5f5')
-        self.lead_tree.tag_configure('summary', background='#e8e8e8', font=('等线', 10, 'bold'))
+        self.lead_tree = self._make_frozen_tree(frame, n_fixed_left=2, tail_col=None)
 
     def _build_homework_points_tab(self, parent):
         frame = ttk.Frame(parent)
         parent.add(frame, text='课后练习')
-
-        container = ttk.Frame(frame)
-        container.pack(fill='both', expand=True)
-
-        vsb = ttk.Scrollbar(container, orient='vertical')
-        vsb.pack(side='right', fill='y')
-
-        self.hw_points_tree = ttk.Treeview(container, show='headings', yscrollcommand=vsb.set, height=20)
-        vsb.config(command=self.hw_points_tree.yview)
-        self.hw_points_tree.pack(fill='both', expand=True)
-        self.hw_points_tree.tag_configure('odd', background='#f5f5f5')
+        self.hw_points_tree = self._make_frozen_tree(frame, n_fixed_left=2, tail_col='pos_count')
 
     def _build_homework_done_tab(self, parent):
         frame = ttk.Frame(parent)
         parent.add(frame, text='课后练习完成')
-
-        container = ttk.Frame(frame)
-        container.pack(fill='both', expand=True)
-
-        vsb = ttk.Scrollbar(container, orient='vertical')
-        vsb.pack(side='right', fill='y')
-
-        self.hw_done_tree = ttk.Treeview(container, show='headings', yscrollcommand=vsb.set, height=20)
-        vsb.config(command=self.hw_done_tree.yview)
-        self.hw_done_tree.pack(fill='both', expand=True)
-        self.hw_done_tree.tag_configure('odd', background='#f5f5f5')
-        self.hw_done_tree.tag_configure('summary', background='#e8e8e8', font=('等线', 10, 'bold'))
+        self.hw_done_tree = self._make_frozen_tree(frame, n_fixed_left=2, tail_col=None)
 
     def _get_summary_path(self):
         from .project import get_score_summary_path
@@ -204,7 +172,7 @@ class ProjectWindow(tk.Toplevel):
         ws = wb['课堂打牌']
 
         match_cols_info = []
-        for c in range(5, ws.max_column + 1):
+        for c in range(6, ws.max_column + 1):
             h = ws.cell(1, c).value
             if h is not None and str(h).strip().isdigit():
                 match_cols_info.append((int(h), c))
@@ -223,27 +191,31 @@ class ProjectWindow(tk.Toplevel):
             except (ValueError, TypeError):
                 avg = None
             rank = ws.cell(r, 1).value
+            partner = ws.cell(r, 5).value
             vals = {}
             for mn, col in match_cols_info:
                 vals[mn] = ws.cell(r, col).value
             rows.append({
                 'rank': rank, 'p1': p1, 'p2': p2, 'avg': avg,
+                'partner': partner,
                 'match_vals': vals, 'row': r
             })
 
         wb.close()
 
-        col_ids = ['rank', 'p1', 'p2', 'avg'] + ['m%d' % mn for mn, _ in match_cols_info] + ['active']
+        col_ids = ['rank', 'p1', 'p2', 'avg', 'partner'] + ['m%d' % mn for mn, _ in match_cols_info] + ['active']
         self.play_tree['columns'] = col_ids
 
         self.play_tree.heading('rank', text='排名')
         self.play_tree.heading('p1', text='牌手1')
         self.play_tree.heading('p2', text='牌手2')
         self.play_tree.heading('avg', text='平均VP')
+        self.play_tree.heading('partner', text='搭档次数')
         self.play_tree.column('rank', width=50, anchor='center')
         self.play_tree.column('p1', width=90, anchor='center')
         self.play_tree.column('p2', width=90, anchor='center')
         self.play_tree.column('avg', width=80, anchor='center')
+        self.play_tree.column('partner', width=70, anchor='center')
 
         for mn, col in match_cols_info:
             self.play_tree.heading('m%d' % mn, text=str(mn))
@@ -260,6 +232,7 @@ class ProjectWindow(tk.Toplevel):
                 row['rank'] if row['rank'] is not None else '',
                 row['p1'], row['p2'],
                 round(row['avg'], 2) if row['avg'] is not None else '',
+                row['partner'] if row['partner'] is not None else '',
             )
             for mn, _ in match_cols_info:
                 v = row['match_vals'].get(mn)
@@ -278,11 +251,7 @@ class ProjectWindow(tk.Toplevel):
         if not item or not col:
             return
 
-        col_idx = int(col.replace('#', '')) - 1
-        if col_idx >= len(self.play_tree['columns']):
-            return
-        col_id = self.play_tree['columns'][col_idx]
-        if col_id != 'active':
+        if col != 'active':
             return
 
         row_data = None

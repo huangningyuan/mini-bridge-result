@@ -463,6 +463,14 @@ class TableRosterDialog(tk.Toplevel):
         pos_labels = [('N', '北'), ('S', '南'), ('E', '东'), ('W', '西')]
         field_map = {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}
 
+        self._start_row_widgets = [
+            ttk.Label(self, text='起始牌号:'),
+            tk.StringVar(value=str((current or {}).get('start_board', '1'))),
+            None,
+            ttk.Label(self, text='（留空明手位置=自动识别为三人桌，须填起始牌号）', foreground='gray'),
+        ]
+        self.start_var = self._start_row_widgets[1]
+
         self.vars = {}
         self.cbs = {}
         for i, (pos, label) in enumerate(pos_labels):
@@ -473,29 +481,15 @@ class TableRosterDialog(tk.Toplevel):
             cb = ttk.Combobox(self, textvariable=var, width=20)
             cb.grid(row=1+i, column=1, columnspan=3, padx=10, pady=5, sticky='w')
             self.cbs[pos] = cb
-            var.trace_add('write', lambda *_: self._refresh_all_values())
+            var.trace_add('write', lambda *_: self._on_name_change())
 
         self._refresh_all_values()
-
-        self.three_var = tk.BooleanVar(value=bool((current or {}).get('three_person')))
-        ttk.Checkbutton(self, text='三人桌（留空空位=明手位置）', variable=self.three_var,
-                        command=self._toggle_start_board).grid(
-            row=5, column=0, columnspan=4, padx=10, pady=10, sticky='w')
-
-        self._start_row_widgets = [
-            ttk.Label(self, text='起始牌号:'),
-            tk.StringVar(value=str((current or {}).get('start_board', '1'))),
-            None,
-            ttk.Label(self, text='（三人桌必须填，表示这桌第一副拿到的牌号）', foreground='gray'),
-        ]
-        self.start_var = self._start_row_widgets[1]
+        self._toggle_start_board()
 
         btn_frame = ttk.Frame(self)
-        btn_frame.grid(row=7, column=0, columnspan=4, pady=20)
+        btn_frame.grid(row=6, column=0, columnspan=4, pady=20)
         ttk.Button(btn_frame, text='确定', command=self._ok).pack(side='left', padx=10)
         ttk.Button(btn_frame, text='取消', command=self.destroy).pack(side='left', padx=10)
-
-        self._toggle_start_board()
 
     def _get_students(self):
         from . import students as s
@@ -528,14 +522,15 @@ class TableRosterDialog(tk.Toplevel):
             return {}
 
     def _toggle_start_board(self):
-        show = self.three_var.get()
+        name_count = sum(1 for pos in ('N', 'S', 'E', 'W') if self.vars[pos].get().strip())
+        show = name_count == 3
         lbl, var, _, hint = self._start_row_widgets
         if show:
-            lbl.grid(row=6, column=0, padx=10, pady=5, sticky='e')
+            lbl.grid(row=5, column=0, padx=10, pady=5, sticky='e')
             if self._start_row_widgets[2] is None:
                 self._start_row_widgets[2] = ttk.Entry(self, textvariable=var, width=8)
-            self._start_row_widgets[2].grid(row=6, column=1, sticky='w')
-            hint.grid(row=6, column=2, columnspan=2, sticky='w')
+            self._start_row_widgets[2].grid(row=5, column=1, sticky='w')
+            hint.grid(row=5, column=2, columnspan=2, sticky='w')
         else:
             lbl.grid_remove()
             if self._start_row_widgets[2] is not None:
@@ -549,6 +544,10 @@ class TableRosterDialog(tk.Toplevel):
             if current_val and current_val not in options:
                 options = [current_val] + options
             self.cbs[pos]['values'] = options
+
+    def _on_name_change(self):
+        self._refresh_all_values()
+        self._toggle_start_board()
 
     def _build_options(self, pos):
         others = []
@@ -577,12 +576,13 @@ class TableRosterDialog(tk.Toplevel):
         return [''] + options
 
     def _ok(self):
+        name_count = sum(1 for pos in ('N', 'S', 'E', 'W') if self.vars[pos].get().strip())
         self.result = {
             'north': self.vars['N'].get().strip(),
             'south': self.vars['S'].get().strip(),
             'east': self.vars['E'].get().strip(),
             'west': self.vars['W'].get().strip(),
-            'three_person': self.three_var.get(),
+            'three_person': name_count == 3,
             'start_board': self.start_var.get().strip(),
         }
         self.destroy()

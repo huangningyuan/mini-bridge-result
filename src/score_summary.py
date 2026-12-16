@@ -999,9 +999,17 @@ def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
             if ew_key:
                 pair_vps.setdefault(ew_key, {})[mn] = t['ew_vp']
 
+    stale_keys = [key for key in pairs if key not in pair_vps]
+    for key in stale_keys:
+        r = pairs.pop(key)
+        for c in range(1, ws.max_column + 1):
+            ws.cell(r, c).value = None
+
     for key in pair_vps:
         if key not in pairs:
             new_r = ws.max_row + 1
+            while ws.cell(new_r, p1_col).value is not None or ws.cell(new_r, p2_col).value is not None:
+                new_r += 1
             ws.cell(new_r, p1_col, key[0])
             ws.cell(new_r, p2_col, key[1])
             pairs[key] = new_r
@@ -1036,6 +1044,33 @@ def _sync_table_play(wb, all_data, all_nums, write_nums, is_single):
 
     pair_max_row = max(pairs.values()) if pairs else header_row
     _sort_data_rows(ws, header_row, pair_max_row, avg_col, reverse=True)
+
+    partner_header = '搭档次数'
+    partner_col = None
+    for c in range(1, ws.max_column + 1):
+        if ws.cell(header_row, c).value == partner_header:
+            partner_col = c
+            break
+    if partner_col is None:
+        partner_col = avg_col + 1
+        while ws.cell(header_row, partner_col).value is not None:
+            partner_col += 1
+        ws.cell(header_row, partner_col, partner_header)
+
+    for key, r in pairs.items():
+        count = 0
+        for mn in all_nums:
+            col = match_col_map.get(mn)
+            if col is None:
+                continue
+            v = ws.cell(r, col).value
+            if v is not None:
+                try:
+                    float(v)
+                    count += 1
+                except (ValueError, TypeError):
+                    pass
+        ws.cell(r, partner_col, count)
 
     rank = 1
     for r in range(header_row + 1, pair_max_row + 1):

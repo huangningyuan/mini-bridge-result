@@ -131,12 +131,15 @@ def card_suit(card):
 
 
 def _card_rank(card):
-    """从 'DK'、'ST' 里提取点数字符 (2-9, T, J, Q, K, A)。"""
+    """从 'DK'、'ST'、'S10' 里提取点数字符 (2-9, T, J, Q, K, A)。'10' 归一化为 'T'。"""
     if not card:
         return None
     card = card.strip().upper()
     if len(card) >= 2 and card[0] in 'SHDC':
-        return card[1:]
+        rank = card[1:]
+        if rank == '10':
+            rank = 'T'
+        return rank
     return None
 
 
