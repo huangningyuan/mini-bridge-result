@@ -73,6 +73,9 @@ class MatchEditorWindow(tk.Toplevel):
 
         self._build_ui()
 
+        if self.pbn_path and not self.boards_count:
+            self._gen_board_table()
+
     def _load_active_partners(self):
         from .project import get_score_summary_path
         import os as _os
@@ -3772,6 +3775,45 @@ class MatchEditorWindow(tk.Toplevel):
         count = len(self.pbn_boards)
         return '当前: %s  (%d 副牌)' % (fname, count)
 
+    def _check_and_rotate_pbn(self, boards, pbn_path=None):
+        """两阶段对齐检查：Dealer → Declarer。
+        发现任意问题弹窗让用户确认是否旋转，确认则原地修复并写回 pbn。"""
+        from . import pbn_reader as pbn
+        issues = pbn.find_alignment_issues(boards)
+        dealer_issues = issues['dealer']
+        declarer_issues = issues['declarer']
+        if not dealer_issues and not declarer_issues:
+            return boards
+
+        parts = []
+        if dealer_issues:
+            lines = '、'.join('牌%d(%s→%s)' % m for m in dealer_issues[:5])
+            if len(dealer_issues) > 5:
+                lines += ' 等 %d 副' % len(dealer_issues)
+            parts.append('发牌人（Dealer）: %d 副不一致\n  %s' % (len(dealer_issues), lines))
+        if declarer_issues:
+            lines = '、'.join('牌%d(Dealer=%s, 计算庄位=%s)' % m for m in declarer_issues[:5])
+            if len(declarer_issues) > 5:
+                lines += ' 等 %d 副' % len(declarer_issues)
+            parts.append('庄家（Declarer≠Dealer）: %d 副不一致\n  %s' % (len(declarer_issues), lines))
+
+        confirm = messagebox.askyesno(
+            '牌例对齐检查',
+            'PBN 文件中有对齐问题：\n\n%s\n\n是否自动旋转牌例使其符合迷你桥牌默认位置？' % '\n\n'.join(parts)
+        )
+        if confirm:
+            d_count, c_count = pbn.fix_boards_alignment(boards)
+            if pbn_path and (d_count > 0 or c_count > 0):
+                try:
+                    pbn.write_boards_to_pbn(boards, pbn_path)
+                except Exception:
+                    pass
+            msg_parts = []
+            if d_count: msg_parts.append('发牌人 %d 副' % d_count)
+            if c_count: msg_parts.append('庄家 %d 副' % c_count)
+            messagebox.showinfo('对齐完成', '已旋转 %s，现在所有牌的发牌人和庄家都符合默认位置。' % '、'.join(msg_parts))
+        return boards
+
     def _manual_load_pbn(self):
         import tkinter.filedialog as _filedialog
         import os as _os
@@ -3794,6 +3836,7 @@ class MatchEditorWindow(tk.Toplevel):
         if not new_boards:
             messagebox.showwarning('文件为空', '该 PBN 文件没有有效的牌型数据。')
             return
+        self._check_and_rotate_pbn(new_boards, pbn_path)
         self.pbn_path = pbn_path
         self.pbn_boards = new_boards
         self.data['pbn_path'] = pbn_path
@@ -3829,6 +3872,7 @@ class MatchEditorWindow(tk.Toplevel):
 
         try:
             pbn_boards = pbn.parse_pbn_file(pbn_path)
+            self._check_and_rotate_pbn(pbn_boards, pbn_path)
             total_boards = len(pbn_boards)
             match_path = p.get_match_path(self.project_dir, self.match_number)
 

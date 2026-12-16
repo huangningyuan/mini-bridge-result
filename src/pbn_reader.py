@@ -354,3 +354,214 @@ def write_board_table_excel(pbn_path, output_path):
 
     wb.save(output_path)
     return rows
+
+
+def find_dealer_mismatches(boards):
+    """检查 boards 中每副牌的发牌人是否符合迷你桥牌默认规则
+    （牌1=N, 牌2=E, 牌3=S, 牌4=W, 循环）。
+    返回列表：[(board_num, actual_dealer, expected_dealer), ...]。
+    全部符合时返回空列表。"""
+    mismatches = []
+    for bn in sorted(boards.keys()):
+        board_info = boards[bn]
+        actual = board_info.get('dealer')
+        expected = DIRS[(bn - 1) % 4]
+        if actual != expected:
+            mismatches.append((bn, actual, expected))
+    return mismatches
+
+
+def rotate_board_to_default(board_info, expected_dealer=None):
+    """旋转单副牌的四家手牌，使发牌人符合默认位置。
+    board_info = {
+        'dealer': ...,   # 顶层发牌人
+        'deal': {
+            'dealer': ...,   # Deal 字符串里的发牌人
+            'hands': {'N': {...}, 'E': {...}, ...}
+        }
+    }
+    旋转后直接原地修改 board_info。
+    传入 expected_dealer 时用它，不传则按 board_num 推导。"""
+    old_dealer = board_info.get('dealer')
+    if not old_dealer or old_dealer not in DIRS:
+        return board_info
+
+    if expected_dealer is None:
+        bn = board_info.get('board_num', 1)
+        expected_dealer = DIRS[(bn - 1) % 4]
+
+    if old_dealer == expected_dealer:
+        return board_info
+
+    actual_idx = DIRS.index(old_dealer)
+    expected_idx = DIRS.index(expected_dealer)
+    rotation = (expected_idx - actual_idx) % 4
+
+    old_hands = board_info['deal']['hands']
+    new_hands = {}
+    for i, d in enumerate(DIRS):
+        new_hands[DIRS[(i + rotation) % 4]] = old_hands[d]
+
+    board_info['dealer'] = expected_dealer
+    board_info['deal']['dealer'] = expected_dealer
+    board_info['deal']['hands'] = new_hands
+
+    return board_info
+
+
+def rotate_boards_to_default(boards):
+    """旋转所有不符合默认发牌人位置的牌例。直接原地修改 boards。
+    返回实际旋转了的牌数量。"""
+    rotated = 0
+    for bn in sorted(boards.keys()):
+        board_info = boards[bn]
+        old_dealer = board_info.get('dealer')
+        expected = DIRS[(bn - 1) % 4]
+        if old_dealer != expected:
+            rotate_board_to_default(board_info, expected_dealer=expected)
+            rotated += 1
+    return rotated
+
+
+def find_alignment_issues(boards):
+    """检查两类对齐问题。
+    返回字典: {
+        'dealer': [(board_num, actual, expected), ...],
+        'declarer': [(board_num, dealer, computed_declarer), ...],
+    }"""
+    dealer_issues = []
+    declarer_issues = []
+    for bn in sorted(boards.keys()):
+        info = boards[bn]
+        dealer = info.get('dealer')
+        expected_dealer = DIRS[(bn - 1) % 4]
+        if dealer != expected_dealer:
+            dealer_issues.append((bn, dealer, expected_dealer))
+        decl, _, _ = calc_declarer_from_board(info)
+        if dealer and decl != dealer:
+            declarer_issues.append((bn, dealer, decl))
+    return {'dealer': dealer_issues, 'declarer': declarer_issues}
+
+
+def _rotate_hands_only(board_info, rotation_step):
+    """只旋转四家手牌的方位标签，Dealer 保持不变。
+    rotation_step: 顺时针旋转几步让计算 Declarer 落到 Dealer 位置。"""
+    old_hands = board_info['deal']['hands']
+    new_hands = {}
+    for d in DIRS:
+        src_idx = (DIRS.index(d) - rotation_step) % 4
+        new_hands[d] = old_hands[DIRS[src_idx]]
+    board_info['deal']['hands'] = new_hands
+    return board_info
+
+
+def fix_board_alignment(board_info):
+    """两阶段对齐单副牌：
+    阶段 1: 旋转让 Dealer = 默认位置 (1=N, 2=E, 3=S, 4=W ...)
+    阶段 2: Dealer 固定，旋转 hands 让 calc_declarer == Dealer
+    返回 (dealer_fixed: bool, declarer_fixed: bool)。"""
+    dealer_fixed = False
+    declarer_fixed = False
+    bn = board_info.get('board_num', 1)
+    expected_dealer = DIRS[(bn - 1) % 4]
+
+    old_dealer = board_info.get('dealer')
+    if old_dealer and old_dealer != expected_dealer:
+        rotate_board_to_default(board_info, expected_dealer=expected_dealer)
+        dealer_fixed = True
+
+    dealer = board_info.get('dealer')
+    decl, _, _ = calc_declarer_from_board(board_info)
+    if decl != dealer:
+        rotation_step = (DIRS.index(dealer) - DIRS.index(decl)) % 4
+        _rotate_hands_only(board_info, rotation_step)
+        declarer_fixed = True
+
+    return dealer_fixed, declarer_fixed
+
+
+def fix_boards_alignment(boards):
+    """批量对齐所有牌。直接原地修改 boards。
+    返回 (dealer_count, declarer_count) — 两阶段分别修了多少副。"""
+    d_total = 0
+    c_total = 0
+    for bn in sorted(boards.keys()):
+        d, c = fix_board_alignment(boards[bn])
+        if d: d_total += 1
+        if c: c_total += 1
+    return d_total, c_total
+
+
+def write_boards_to_pbn(boards, path):
+    """把旋转后的 boards 写回 PBN 文件。保留原文件所有元数据、BidRecord、
+    PlayRecord 等非 Board 内容，只定点替换每副牌的 [Dealer "..."] 和 [Deal "..."] 行。"""
+    with open(path, 'r', encoding='utf-8', errors='replace') as f:
+        all_lines = f.readlines()
+
+    board_starts = []
+    for i, line in enumerate(all_lines):
+        m = re.match(r'\[Board\s+"(\d+)"\]', line.strip())
+        if m:
+            board_starts.append((i, int(m.group(1))))
+
+    replace_map = {}
+    for idx, (block_start, bn) in enumerate(board_starts):
+        block_end = board_starts[idx + 1][0] if idx + 1 < len(board_starts) else len(all_lines)
+        if bn not in boards:
+            continue
+        info = boards[bn]
+        new_dealer = info.get('dealer') or info.get('deal', {}).get('dealer')
+        new_hands = info.get('deal', {}).get('hands', {})
+        if not new_dealer or not new_hands:
+            continue
+
+        new_dealer_line = '[Dealer "%s"]\n' % new_dealer
+        hands_order = [new_dealer]
+        cur = new_dealer
+        for _ in range(3):
+            cur = next_seat(cur)
+            hands_order.append(cur)
+        def hand_str(d):
+            h = new_hands.get(d, {})
+            return '.'.join(h.get(s, '') or '' for s in 'SHDC')
+        deal_parts = [hand_str(d) for d in hands_order]
+        new_deal_line = '[Deal "%s:%s"]\n' % (new_dealer, ' '.join(deal_parts))
+
+        dealer_replaced = False
+        deal_replaced = False
+        for j in range(block_start + 1, block_end):
+            stripped = all_lines[j].strip()
+            m_deal = re.match(r'\[Deal\s+"(.+?)"\]', stripped)
+            if m_deal and not deal_replaced:
+                all_lines[j] = new_deal_line
+                deal_replaced = True
+                continue
+            m_dealer = re.match(r'\[Dealer\s+"([NESW])"\]', stripped)
+            if m_dealer and not dealer_replaced:
+                all_lines[j] = new_dealer_line
+                dealer_replaced = True
+                continue
+
+        if not dealer_replaced:
+            for j in range(block_start + 1, block_end):
+                stripped = all_lines[j].strip()
+                if re.match(r'\[(West|North|East|South|Dealer)\s+', stripped):
+                    all_lines.insert(j, new_dealer_line)
+                    dealer_replaced = True
+                    block_end += 1
+                    break
+            if not dealer_replaced:
+                all_lines.insert(block_start + 1, new_dealer_line)
+        if not deal_replaced:
+            for j in range(block_start + 1, block_end):
+                stripped = all_lines[j].strip()
+                if re.match(r'\[(Scoring|Declarer|Contract|Result)\s+', stripped):
+                    all_lines.insert(j, new_deal_line)
+                    deal_replaced = True
+                    block_end += 1
+                    break
+            if not deal_replaced:
+                all_lines.insert(block_start + 2, new_deal_line)
+
+    with open(path, 'w', encoding='utf-8', newline='') as f:
+        f.writelines(all_lines)

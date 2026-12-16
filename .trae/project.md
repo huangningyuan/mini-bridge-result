@@ -463,7 +463,13 @@ GUI 里的"标准结果录入"tab 会显示所有 board，用户可以随时补�
 ```
 步骤 0 → 打开比赛编辑器
          pbn 自动加载（优先级：match Excel 存的路径 → 牌型表/{比赛号}.pbn → 牌型表下第一个 pbn）
-         顶部"生成牌型表"按钮：用 pbn 生成打印用牌型表 Excel + 补充 match 文件的 board sheets
+         加载 pbn 后自动执行两阶段对齐检查：
+          阶段1：发牌人（Dealer）是否符合迷你桥牌默认规则（牌1=N, 牌2=E, 牌3=S, 牌4=W 循环）
+          阶段2：基于牌面计算的庄位（Declarer）是否等于 Dealer（Dealer +0.5 HCP → 定约方联手点力多者 → 定约方内点力多者为庄）
+          任意阶段有不符时，弹窗列出具体问题 + 询问是否旋转。用户确认后，先修 Dealer（整体旋转），再修 Declarer（Dealer 固定、只旋转 hands），并写回 pbn 文件。
+          此检查同时发生在自动匹配、手动选 pbn（加载牌型表按钮）和"生成牌型表"按钮三个入口。
+         新建比赛（board sheets 为 0 且有匹配的 pbn）→ 自动触发"生成牌型表"流程（创建 board sheets + 生成打印用 Excel），无需手动点按钮
+         顶部"生成牌型表"按钮：已存在 board sheets 的比赛，用新 pbn 重新生成打印用 Excel 或补充缺失的 board sheets
          标准结果 tab「加载牌型表」按钮：手动选择 pbn 文件（不生成牌型表 Excel），适合只想用 bad_hand 检测和手牌展示的场景
 步骤 1 → 录入所有副牌的标准结果（标准定约 + 标准分，完整形式如 N3NT+2）
 步骤 2 → 录入每桌名单（南/北/东/西，三人桌填起始座位+起始牌号）
@@ -1332,12 +1338,19 @@ def parse_deal(deal_str):
 
 ### 首攻人与庄家的关系
 
-本项目约定**发牌人 = 庄家**（迷你桥牌固定规则），首攻人 = 庄家的顺时针下家：
+本项目约定**发牌人 = 庄家**（迷你桥牌教学规则），首攻人 = 庄家的顺时针下家：
 
 ```python
 lead_seat(declarer) == next_seat(declarer)
 # N→E, E→S, S→W, W→N
 ```
+
+**庄位计算规则（用于 PBN 加载时对齐验证）**：
+1. Dealer +0.5 HCP（发牌人优势，平分时 break tie）
+2. 计算 NS 联手点力 vs EW 联手点力，点力多的一方为定约方
+3. 定约方中，点力更多的那个人是庄家
+
+`calc_declarer_from_board`（`src/pbn_reader.py`）实现此算法。PBN 加载时若计算庄位 ≠ Dealer，会旋转 hands 让庄家落到 Dealer 位置（Dealer 方位标签保持不变），方便教学统计。
 
 bad_hand 检测逻辑（`is_lead_out_of_hand`）：从 Excel 读取庄家方位 → 推导首攻人 → 查 PBN 首攻人的理论手牌 → 检查 Excel 里用户填的首引牌张是否在手中。
 
