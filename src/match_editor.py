@@ -285,6 +285,28 @@ class MatchEditorWindow(tk.Toplevel):
         messagebox.showinfo('清除首引判罚', msg)
         self._refresh_grade()
 
+    def _resolve_seat_names(self, table_info, board_num):
+        seat_names = {}
+        for _p in ('N', 'E', 'S', 'W'):
+            _raw = table_info.get({'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[_p], '') if table_info else ''
+            if str(_raw).strip():
+                seat_names[_p] = str(_raw).strip()
+        is_three = len(seat_names) == 3
+        if is_three and table_info:
+            _sb = str(table_info.get('start_board', '') or '').strip()
+            if _sb.isdigit():
+                try:
+                    _init = {'N': None, 'E': None, 'S': None, 'W': None}
+                    _init.update(seat_names)
+                    _rot = simulate_rotation(_init, int(_sb), self.boards_count)
+                    for _r in _rot:
+                        if _r['board'] == board_num:
+                            seat_names = {k: v for k, v in _r.items() if k in ('N', 'E', 'S', 'W') and v}
+                            break
+                except Exception:
+                    pass
+        return seat_names
+
     def _on_board_motion(self, event, board_num):
         sel_info = self._board_trees.get(board_num)
         if not sel_info:
@@ -302,14 +324,23 @@ class MatchEditorWindow(tk.Toplevel):
                 break
         if table_info is None:
             table_info = {'north': '', 'south': '', 'east': '', 'west': ''}
-        n = table_info.get('north', '') or ''
-        s = table_info.get('south', '') or ''
-        e = table_info.get('east', '') or ''
-        w = table_info.get('west', '') or ''
+            seat_names = {}
+        else:
+            seat_names = self._resolve_seat_names(table_info, board_num)
+        n = seat_names.get('N', '') or ''
+        s = seat_names.get('S', '') or ''
+        e = seat_names.get('E', '') or ''
+        w = seat_names.get('W', '') or ''
         text = '桌%d  北: %s  南: %s  东: %s  西: %s' % (tn, n, s, e, w)
         self._show_row_tooltip(tree, event.x_root, event.y_root, text)
 
     def _on_table_motion(self, event, table_num):
+        tree = event.widget
+        row_id = tree.identify_row(event.y)
+        if not row_id:
+            self._hide_row_tooltip()
+            return
+        bn = int(row_id)
         table_info = None
         for t in self.data['tables']:
             if t['table_num'] == table_num:
@@ -317,16 +348,14 @@ class MatchEditorWindow(tk.Toplevel):
                 break
         if table_info is None:
             table_info = {'north': '', 'south': '', 'east': '', 'west': ''}
-        n = table_info.get('north', '') or ''
-        s = table_info.get('south', '') or ''
-        e = table_info.get('east', '') or ''
-        w = table_info.get('west', '') or ''
-        text = '桌%d  北: %s  南: %s  东: %s  西: %s' % (table_num, n, s, e, w)
-        tree = event.widget
-        row_id = tree.identify_row(event.y)
-        if not row_id:
-            self._hide_row_tooltip()
-            return
+            seat_names = {}
+        else:
+            seat_names = self._resolve_seat_names(table_info, bn)
+        n = seat_names.get('N', '') or ''
+        s = seat_names.get('S', '') or ''
+        e = seat_names.get('E', '') or ''
+        w = seat_names.get('W', '') or ''
+        text = '桌%d 牌%d  北: %s  南: %s  东: %s  西: %s' % (table_num, bn, n, s, e, w)
         self._show_row_tooltip(tree, event.x_root, event.y_root, text)
 
     def _show_row_tooltip(self, widget, x_root, y_root, text):
