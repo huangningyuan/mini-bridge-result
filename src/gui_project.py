@@ -247,9 +247,15 @@ class ProjectWindow(tk.Toplevel):
             return
 
         item = self.play_tree.identify_row(event.y)
-        col = self.play_tree.identify_column(event.x)
-        if not item or not col:
+        col_str = self.play_tree.identify_column(event.x)
+        if not item or not col_str:
             return
+
+        col_index = int(col_str.replace('#', '')) - 1
+        col_ids = self.play_tree['columns']
+        if col_index < 0 or col_index >= len(col_ids):
+            return
+        col = col_ids[col_index]
 
         if col != 'active':
             return

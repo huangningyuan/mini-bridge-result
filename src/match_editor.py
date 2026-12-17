@@ -7,6 +7,7 @@ import openpyxl
 from openpyxl import load_workbook, Workbook
 from openpyxl.styles import Font, Alignment, Border, Side
 
+from rotation import simulate_rotation
 from .formats import (
     BOARD_FONT_SIZE, GRADE_FONT_SIZE, BOARD_COL_WIDTHS, GRADE_COL_WIDTHS,
     PARTNER, declarer_by_board, lead_seat,
