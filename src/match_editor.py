@@ -725,6 +725,29 @@ class MatchEditorWindow(tk.Toplevel):
             if t['table_num'] == table_num:
                 table_info = t
                 break
+
+        seat_names = {}
+        for _p in ('N', 'E', 'S', 'W'):
+            _raw = table_info.get({'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[_p], '') if table_info else ''
+            if str(_raw).strip():
+                seat_names[_p] = str(_raw).strip()
+
+        is_three = len(seat_names) == 3
+        rot_names = None
+        if is_three and table_info:
+            _sb = str(table_info.get('start_board', '') or '').strip()
+            if _sb.isdigit():
+                try:
+                    _init = {'N': None, 'E': None, 'S': None, 'W': None}
+                    _init.update(seat_names)
+                    _rot = simulate_rotation(_init, int(_sb), self.boards_count)
+                    for _r in _rot:
+                        if _r['board'] == board_num:
+                            rot_names = _r
+                            break
+                except Exception:
+                    rot_names = None
+
         lead_raw = row_data.get('lead', '') or ''
         ci = row_data.get('contract_input', '') or ''
         decl = ci[0] if ci and ci[0] in 'NESW' else ''
@@ -734,9 +757,14 @@ class MatchEditorWindow(tk.Toplevel):
         extra_tags = []
         if lok == 'err' and lead_raw:
             lead_pos = lead_seat(decl) if decl else ''
-            if lead_pos and table_info:
-                lead_name = table_info.get(
-                    {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[lead_pos], '') or ''
+            if lead_pos:
+                if rot_names:
+                    lead_name = rot_names.get(lead_pos) or ''
+                elif table_info:
+                    lead_name = table_info.get(
+                        {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[lead_pos], '') or ''
+                else:
+                    lead_name = ''
                 if lead_name:
                     display_lead = lead_raw + ' ' + lead_name
             extra_tags.append('lead_err')
@@ -744,8 +772,12 @@ class MatchEditorWindow(tk.Toplevel):
             extra_tags.append('lead_bad')
         tag = 'odd' if (table_num - 1) % 2 == 1 else 'even'
         all_tags = (tag,) + tuple(extra_tags)
-        north_name = table_info.get('north', '') if table_info else ''
-        south_name = table_info.get('south', '') if table_info else ''
+        if rot_names:
+            north_name = rot_names.get('N') or ''
+            south_name = rot_names.get('S') or ''
+        else:
+            north_name = table_info.get('north', '') if table_info else ''
+            south_name = table_info.get('south', '') if table_info else ''
         players_str = 'N:%s S:%s' % (north_name or '?', south_name or '?')
         tree.item(str(table_num), values=(
             table_num,
@@ -771,6 +803,28 @@ class MatchEditorWindow(tk.Toplevel):
             if t['table_num'] == table_num:
                 table_info = t
                 break
+
+        seat_names = {}
+        for _p in ('N', 'E', 'S', 'W'):
+            _raw = table_info.get({'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[_p], '') if table_info else ''
+            if str(_raw).strip():
+                seat_names[_p] = str(_raw).strip()
+        is_three = len(seat_names) == 3
+        rot_names = None
+        if is_three and table_info:
+            _sb = str(table_info.get('start_board', '') or '').strip()
+            if _sb.isdigit():
+                try:
+                    _init = {'N': None, 'E': None, 'S': None, 'W': None}
+                    _init.update(seat_names)
+                    _rot = simulate_rotation(_init, int(_sb), self.boards_count)
+                    for _r in _rot:
+                        if _r['board'] == board_num:
+                            rot_names = _r
+                            break
+                except Exception:
+                    rot_names = None
+
         lead_raw = row_data.get('lead', '') or ''
         ci = row_data.get('contract_input', '') or ''
         decl = ci[0] if ci and ci[0] in 'NESW' else ''
@@ -780,9 +834,14 @@ class MatchEditorWindow(tk.Toplevel):
         extra_tags = []
         if lok == 'err' and lead_raw:
             lead_pos = lead_seat(decl) if decl else ''
-            if lead_pos and table_info:
-                lead_name = table_info.get(
-                    {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[lead_pos], '') or ''
+            if lead_pos:
+                if rot_names:
+                    lead_name = rot_names.get(lead_pos) or ''
+                elif table_info:
+                    lead_name = table_info.get(
+                        {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[lead_pos], '') or ''
+                else:
+                    lead_name = ''
                 if lead_name:
                     display_lead = lead_raw + ' ' + lead_name
             extra_tags.append('lead_err')
@@ -1331,6 +1390,35 @@ class MatchEditorWindow(tk.Toplevel):
             south_name = table_info.get('south', '') if table_info else ''
             east_name = table_info.get('east', '') if table_info else ''
             west_name = table_info.get('west', '') if table_info else ''
+
+            seat_names = {}
+            for _p in ('N', 'E', 'S', 'W'):
+                _raw = table_info.get({'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[_p], '') if table_info else ''
+                if str(_raw).strip():
+                    seat_names[_p] = str(_raw).strip()
+
+            is_three = len(seat_names) == 3
+            rot_names = None
+            if is_three and table_info:
+                _sb = str(table_info.get('start_board', '') or '').strip()
+                if _sb.isdigit():
+                    try:
+                        _init = {'N': None, 'E': None, 'S': None, 'W': None}
+                        _init.update(seat_names)
+                        _rot = simulate_rotation(_init, int(_sb), self.boards_count)
+                        for _r in _rot:
+                            if _r['board'] == board_num:
+                                rot_names = _r
+                                break
+                    except Exception:
+                        rot_names = None
+
+            if rot_names:
+                north_name = rot_names.get('N') or ''
+                south_name = rot_names.get('S') or ''
+                east_name = rot_names.get('E') or ''
+                west_name = rot_names.get('W') or ''
+
             players_str = 'N:%s S:%s' % (north_name or '?', south_name or '?')
 
             row_data = self.data['boards'].get(board_num, {}).get('table_rows', {}).get(tn, {})
@@ -1345,9 +1433,12 @@ class MatchEditorWindow(tk.Toplevel):
             extra_tags = []
             if lok == 'err' and lead_raw:
                 lead_pos = lead_seat(decl) if decl else ''
-                if lead_pos and table_info:
-                    lead_name = table_info.get(
-                        {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[lead_pos], '') or ''
+                if lead_pos:
+                    if rot_names:
+                        lead_name = rot_names.get(lead_pos) or ''
+                    else:
+                        lead_name = table_info.get(
+                            {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[lead_pos], '') or ''
                     if lead_name:
                         display_lead = lead_raw + ' ' + lead_name
                 extra_tags.append('lead_err')
@@ -1986,6 +2077,27 @@ class MatchEditorWindow(tk.Toplevel):
             board_data = self.data['boards'].get(i, {})
             row_data = board_data.get('table_rows', {}).get(table_num, {})
 
+            seat_names = {}
+            for _p in ('N', 'E', 'S', 'W'):
+                _raw = table_info.get({'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[_p], '') if table_info else ''
+                if str(_raw).strip():
+                    seat_names[_p] = str(_raw).strip()
+            is_three = len(seat_names) == 3
+            rot_names = None
+            if is_three and table_info:
+                _sb = str(table_info.get('start_board', '') or '').strip()
+                if _sb.isdigit():
+                    try:
+                        _init = {'N': None, 'E': None, 'S': None, 'W': None}
+                        _init.update(seat_names)
+                        _rot = simulate_rotation(_init, int(_sb), self.boards_count)
+                        for _r in _rot:
+                            if _r['board'] == i:
+                                rot_names = _r
+                                break
+                    except Exception:
+                        rot_names = None
+
             actual_score = self._num_display(row_data.get('actual_score'))
             score_diff = self._num_display(row_data.get('score_diff'))
             imp_val = self._num_display(row_data.get('imp'))
@@ -2001,8 +2113,11 @@ class MatchEditorWindow(tk.Toplevel):
                 ci_disp = contract_raw
                 if ci_disp and ci_disp[0] in 'NESW':
                     lead_pos = lead_seat(ci_disp[0])
-                    lead_name = table_info.get(
-                        {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[lead_pos], '') or ''
+                    if rot_names:
+                        lead_name = rot_names.get(lead_pos) or ''
+                    else:
+                        lead_name = table_info.get(
+                            {'N': 'north', 'S': 'south', 'E': 'east', 'W': 'west'}[lead_pos], '') or ''
                     if lead_name:
                         display_lead = lead + ' ' + lead_name
                 extra_tags.append('lead_err')
@@ -2408,7 +2523,6 @@ class MatchEditorWindow(tk.Toplevel):
                 all_names = set(seat_names.values())
                 for nm in all_names:
                     person_stats[nm] = {'pos': '', 'declarer': 0, 'contract_ok': 0, 'lead_err': 0}
-                seat_to_name = {}
                 for entry in rot:
                     bn = entry['board']
                     if bn < 1 or bn > self.boards_count:
@@ -2419,17 +2533,17 @@ class MatchEditorWindow(tk.Toplevel):
                     ci = row.get('contract_input', '')
                     lok = row.get('lead_ok')
                     decl_seat = ci[0] if ci and ci[0] in 'NESW' else ''
-                    if decl_seat and decl_seat in seat_names and entry.get(decl_seat):
-                        nm = seat_names[decl_seat]
-                        person_stats[nm]['declarer'] += 1
+                    decl_name = entry.get(decl_seat) if decl_seat else None
+                    if decl_name and decl_name in person_stats:
+                        person_stats[decl_name]['declarer'] += 1
                         if row.get('contract_correct') in ('正确', 1):
-                            person_stats[nm]['contract_ok'] += 1
+                            person_stats[decl_name]['contract_ok'] += 1
                     if lok == 'err':
                         from .pbn_reader import lead_seat
                         lead_pos = lead_seat(decl_seat) if decl_seat else ''
-                        if lead_pos and lead_pos in seat_names and entry.get(lead_pos):
-                            nm = seat_names[lead_pos]
-                            person_stats[nm]['lead_err'] += 1
+                        lead_name = entry.get(lead_pos) if lead_pos else None
+                        if lead_name and lead_name in person_stats:
+                            person_stats[lead_name]['lead_err'] += 1
 
             else:
                 for pos, name in seat_names.items():
