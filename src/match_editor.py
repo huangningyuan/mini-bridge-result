@@ -124,13 +124,19 @@ class MatchEditorWindow(tk.Toplevel):
             if w: w = w + ' ✗'
         return n, s, e, w
 
+    def _is_three_table(self, tn):
+        if tn - 1 >= len(self.data['tables']):
+            return False
+        t = self.data['tables'][tn - 1]
+        return sum(1 for k in ('north', 'south', 'east', 'west') if str(t.get(k, '') or '').strip()) == 3
+
     def _rebuild_bad_hand_penalties(self):
         bad_hand = {}
         for bn in range(1, self.boards_count + 1):
             board_info = self.data['boards'].get(bn, {})
             table_rows = board_info.get('table_rows', {})
             for tn, row in table_rows.items():
-                if row.get('lead_ok') == 'bad_hand':
+                if row.get('lead_ok') == 'bad_hand' and not self._is_three_table(tn):
                     bad_hand.setdefault(tn, []).append(bn)
         result = []
         for tn, boards in sorted(bad_hand.items()):
@@ -826,6 +832,7 @@ class MatchEditorWindow(tk.Toplevel):
         self.notebook.add(self.table_notebook, text='桌视角')
 
         self._table_trees = {}
+        self._table_name_labels = {}
         self._board_tabs = {}
         self._board_trees = {}
         self._board_info_labels = {}
@@ -1415,6 +1422,7 @@ class MatchEditorWindow(tk.Toplevel):
         for tn in nums_to_del:
             self.tables_tree.delete(str(tn))
             self._table_trees.pop(tn, None)
+            self._table_name_labels.pop(tn, None)
             try:
                 tab_idx = None
                 for i in range(self.table_notebook.index('end')):
@@ -1601,6 +1609,7 @@ class MatchEditorWindow(tk.Toplevel):
             self.tables_tree.delete(item_iid)
 
         new_table_trees = {}
+        new_name_labels = {}
         for idx, vals in enumerate(row_list):
             new_tn = idx + 1
             tag = 'odd' if idx % 2 == 1 else 'even'
@@ -1613,8 +1622,11 @@ class MatchEditorWindow(tk.Toplevel):
                 old_tree = self._table_trees.pop(old_tn)
                 self._renumber_table_tab(old_tree, old_tn, new_tn)
                 new_table_trees[new_tn] = old_tree
+            if old_tn in self._table_name_labels:
+                new_name_labels[new_tn] = self._table_name_labels.pop(old_tn)
 
         self._table_trees.update(new_table_trees)
+        self._table_name_labels.update(new_name_labels)
 
         for bn in range(1, self.boards_count + 1):
             tab_info = self._board_trees.get(bn)
@@ -1860,6 +1872,9 @@ class MatchEditorWindow(tk.Toplevel):
                     old_vals[1] = n
                     old_vals[2] = s
                     tab_info['tree'].item(str(tn), values=tuple(old_vals))
+            lbl = self._table_name_labels.get(tn)
+            if lbl:
+                lbl.config(text='N: %s  S: %s  |  E: %s  W: %s' % (n, s, e, w))
 
     def _edit_table(self):
         sel = self.tables_tree.selection()
@@ -1900,6 +1915,12 @@ class MatchEditorWindow(tk.Toplevel):
                     old_vals[2] = dlg.result.get('south', '')
                     tab_info['tree'].item(str(table_num), values=tuple(old_vals))
 
+            lbl = self._table_name_labels.get(table_num)
+            if lbl:
+                lbl.config(text='N: %s  S: %s  |  E: %s  W: %s' % (
+                    raw_n, raw_s, raw_e, raw_w,
+                ))
+
     def _get_student_names(self):
         from . import students as s
         return [st['name'] for st in s.load_students(self.project_dir) if st.get('active', True)]
@@ -1923,7 +1944,9 @@ class MatchEditorWindow(tk.Toplevel):
             table_info.get('north', ''), table_info.get('south', ''),
             table_info.get('east', ''), table_info.get('west', ''),
         )
-        ttk.Label(top, text=names, font=('', 11, 'bold')).pack(side='left')
+        name_label = ttk.Label(top, text=names, font=('', 11, 'bold'))
+        name_label.pack(side='left')
+        self._table_name_labels[table_num] = name_label
 
         tip = ttk.Label(frame, text='提示：请先在"标准结果"tab录入所有牌的标准结果。每副牌录入实际得分（南北视角），程序自动算分差和IMP。', foreground='gray')
         tip.pack(anchor='w', pady=5)
@@ -2125,7 +2148,9 @@ class MatchEditorWindow(tk.Toplevel):
                         from .pbn_reader import lead_seat
                         lead_pos = lead_seat(decl)
                         lead_errors_per_table[tn][lead_pos] += 1
-                elif lok == 'bad_hand':
+                if self._is_three_table(tn):
+                    continue
+                if lok == 'bad_hand':
                     bad_hand_adj[tn][0] -= 1
                     bad_hand_adj[tn][1] -= 1
                 if bonus and bonus != 0:
@@ -2204,7 +2229,7 @@ class MatchEditorWindow(tk.Toplevel):
                 continue
             ns_v, ew_v, _, _ = _extract_penalty_scores(p)
             for tn in table_nums:
-                if tn not in result:
+                if tn not in result or self._is_three_table(tn):
                     continue
                 if ns_v != 0:
                     result[tn][0] += ns_v
@@ -3436,7 +3461,9 @@ class MatchEditorWindow(tk.Toplevel):
                 if track_lead and lok == 'err':
                     if decl:
                         lead_errors_per_table[tn][lead_pos] += 1
-                elif lok == 'bad_hand':
+                if self._is_three_table(tn):
+                    continue
+                if lok == 'bad_hand':
                     bad_hand_adj[tn][0] -= 1
                     bad_hand_adj[tn][1] -= 1
                 if bonus and bonus != 0:
