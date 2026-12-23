@@ -1848,7 +1848,13 @@ class MatchEditorWindow(tk.Toplevel):
         ttk.Separator(edit_btn_frame, orient='vertical').pack(side='left', fill='y', padx=10)
 
         ttk.Label(edit_btn_frame, text='添加:').pack(side='left')
-        self.add_tables_var = tk.StringVar(value='6')
+        default_add_tables = '1'
+        if self.tables_count == 0:
+            from . import project as p
+            prev_tables = p.get_last_match_table_count(self.project_dir, exclude_number=self.match_number)
+            if prev_tables:
+                default_add_tables = str(prev_tables)
+        self.add_tables_var = tk.StringVar(value=default_add_tables)
         ttk.Entry(edit_btn_frame, textvariable=self.add_tables_var, width=5).pack(side='left', padx=3)
         ttk.Button(edit_btn_frame, text='桌', command=self._add_tables).pack(side='left', padx=3)
         ttk.Button(edit_btn_frame, text='删除选中桌', command=self._delete_selected_tables).pack(side='left', padx=10)

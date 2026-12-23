@@ -425,6 +425,23 @@ def get_last_match_bonus(project_dir):
     return 3
 
 
+def get_last_match_table_count(project_dir, exclude_number=None):
+    """返回上一场比赛（编号最大且排除当前场）的桌数。找不到任何有桌数据的比赛返回 None。"""
+    scores_dir = os.path.join(project_dir, '成绩')
+    entries = _scan_match_files(scores_dir)
+    if not entries:
+        return None
+    entries.sort(key=lambda x: x[1], reverse=True)
+    for prefix, num, fname in entries:
+        if exclude_number is not None and num == exclude_number:
+            continue
+        from .match_io import load_match_data
+        data = load_match_data(project_dir, num)
+        if data and data.get('tables'):
+            return len(data['tables'])
+    return None
+
+
 def save_match_bonus_to_sheet(wb, bonus_value):
     """向已加载的 match workbook 的成绩 sheet 底部写入 '定约正确加分: N'。
     会先彻底删除所有旧 bonus 行（从后往前 delete_rows 避免行号错位），确保最终只有底部一个。"""
