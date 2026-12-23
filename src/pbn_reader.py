@@ -22,10 +22,6 @@ def pbn_path_for_match(project_dir, match_number):
             candidates.append(os.path.join(pbn_dir, fname))
     if candidates:
         return sorted(candidates)[0]
-    all_pbn = [os.path.join(pbn_dir, f) for f in os.listdir(pbn_dir)
-               if f.lower().endswith('.pbn')]
-    if all_pbn:
-        return sorted(all_pbn)[0]
     return None
 
 

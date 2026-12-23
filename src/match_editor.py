@@ -1004,7 +1004,7 @@ class MatchEditorWindow(tk.Toplevel):
         ttk.Separator(btn_row, orient='vertical').pack(side='left', fill='y', padx=10)
 
         ttk.Label(btn_row, text='添加:').pack(side='left')
-        self.add_boards_var = tk.StringVar(value='12')
+        self.add_boards_var = tk.StringVar(value='4')
         ttk.Entry(btn_row, textvariable=self.add_boards_var, width=5).pack(side='left', padx=3)
         ttk.Button(btn_row, text='副牌', command=self._add_boards).pack(side='left', padx=3)
         ttk.Button(btn_row, text='删除选中行', command=self._delete_selected_boards).pack(side='left', padx=10)
