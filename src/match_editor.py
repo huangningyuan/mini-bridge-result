@@ -1825,7 +1825,8 @@ class MatchEditorWindow(tk.Toplevel):
                 s = existing.get('south', '') or ''
                 e = existing.get('east', '') or ''
                 w = existing.get('west', '') or ''
-                three = existing.get('three_person', False) or False
+                three = sum(1 for x in (n, s, e, w) if str(x or '').strip()) == 3
+                existing['three_person'] = three
             else:
                 n = s = e = w = ''
                 three = False
@@ -1979,7 +1980,8 @@ class MatchEditorWindow(tk.Toplevel):
         for t in self.data['tables']:
             tn = t['table_num']
             n, s, e, w = t.get('north', ''), t.get('south', ''), t.get('east', ''), t.get('west', '')
-            three = t.get('three_person', False) or False
+            three = sum(1 for x in (n, s, e, w) if str(x or '').strip()) == 3
+            t['three_person'] = three
             ann_n, ann_s, ann_e, ann_w = self._annotate_for_inactive_pair(n, s, e, w, three)
             self.tables_tree.item(str(tn), values=(
                 tn, ann_n, ann_s, ann_e, ann_w,
@@ -2012,35 +2014,9 @@ class MatchEditorWindow(tk.Toplevel):
                     t['east'] = dlg.result.get('east', '')
                     t['west'] = dlg.result.get('west', '')
                     t['start_board'] = dlg.result.get('start_board', '').strip()
-                    name_count = sum(1 for n in [t['north'], t['south'], t['east'], t['west']] if str(n or '').strip())
-                    t['three_person'] = name_count == 3
                     break
 
-            raw_n = dlg.result.get('north', '')
-            raw_s = dlg.result.get('south', '')
-            raw_e = dlg.result.get('east', '')
-            raw_w = dlg.result.get('west', '')
-            three = dlg.result.get('three_person', False) or False
-            ann_n, ann_s, ann_e, ann_w = self._annotate_for_inactive_pair(raw_n, raw_s, raw_e, raw_w, three)
-
-            self.tables_tree.item(str(table_num), values=(
-                table_num, ann_n, ann_s, ann_e, ann_w,
-                '是' if three else '',
-                dlg.result.get('start_board', ''),
-            ))
-            for bn in range(1, self.boards_count + 1):
-                tab_info = self._board_trees.get(bn)
-                if tab_info:
-                    old_vals = list(tab_info['tree'].item(str(table_num), 'values'))
-                    old_vals[1] = dlg.result.get('north', '')
-                    old_vals[2] = dlg.result.get('south', '')
-                    tab_info['tree'].item(str(table_num), values=tuple(old_vals))
-
-            lbl = self._table_name_labels.get(table_num)
-            if lbl:
-                lbl.config(text='N: %s  S: %s  |  E: %s  W: %s' % (
-                    raw_n, raw_s, raw_e, raw_w,
-                ))
+            self._refresh_tables_tree_and_boards()
 
     def _get_student_names(self):
         from . import students as s
