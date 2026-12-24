@@ -333,8 +333,6 @@ class ProjectWindow(tk.Toplevel):
             p1 = ws.cell(r, 2).value
             p2 = ws.cell(r, 3).value
             if not p1 or not p2:
-                if last_data_row > 0:
-                    break
                 continue
             avg_val = ws.cell(r, 4).value
             try:
